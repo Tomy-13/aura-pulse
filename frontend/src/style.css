@@ -1,79 +1,305 @@
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  color-scheme: dark;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+  color: #eff1fc;
+  background: #080a13;
+  --line: #303346;
+  --muted: #abb1c7;
+  --accent: #c6b3ff;
 }
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
+* {
+  box-sizing: border-box;
 }
-a:hover {
-  color: #535bf2;
-}
-
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
 }
-
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
-
+button,
+select,
+input,
+textarea {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #202335;
+  padding: 0.45rem 0.7rem;
+}
 button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
   cursor: pointer;
-  transition: border-color 0.25s;
 }
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
+button:hover,
 button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
+  border-color: #b19bdb;
 }
-
-.card {
-  padding: 2em;
+button[aria-pressed="true"] {
+  color: #ede7ff;
+  background: #443561;
+  border-color: #8269a9;
 }
-
-#app {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
+input,
+select {
+  min-width: 0;
 }
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
+button:disabled {
+  opacity: 0.6;
+}
+a {
+  color: #c4c6ff;
+}
+p {
+  margin: 0.4rem 0;
+}
+small,
+label,
+.sub {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+h1,
+h2,
+h3 {
+  margin: 0 0 0.6rem;
+  line-height: 1.2;
+}
+h1 {
+  font:
+    500 1.8rem Georgia,
+    serif;
+}
+h2 {
+  font-size: 1.04rem;
+  font-weight: 600;
+}
+h3 {
+  font-size: 1rem;
+}
+.observatory {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.observatory > header {
+  min-height: 62px;
+  padding: 0 clamp(13px, 3vw, 44px);
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  border-bottom: 1px solid var(--line);
+  background: #11121e;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  letter-spacing: 0.15em;
+  font-weight: 750;
+  font-size: 1.1rem;
+}
+.brand span {
+  font-weight: 350;
+  color: #c7aaff;
+}
+.brand i {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 100%;
+  background: radial-gradient(at 30% 10%, #eee3ff, #9679d0 55%, #3b335b);
+  margin-right: 10px;
+}
+.context {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+nav,
+.row,
+.chips,
+.camera,
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.sub {
+  justify-content: space-between;
+  margin: 0.8rem 0 0.3rem;
+}
+.earth-layout,
+.solar-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.earth-layout aside,
+.solar-layout aside {
+  width: clamp(290px, 27vw, 400px);
+  padding: 22px;
+  overflow: auto;
+  background: #131521;
+  border-right: 1px solid var(--line);
+}
+aside section,
+aside form {
+  padding: 1.05rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.search input {
+  flex: 1;
+}
+.search label {
+  margin-bottom: 0.4rem;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 48% 42%,
+    #232039 0,
+    #10121e 55%,
+    #070912 100%
+  );
+}
+.globe,
+.solar-canvas {
+  position: absolute;
+  inset: 0;
+}
+.camera {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
+  z-index: 2;
+}
+.camera button {
+  background: #1d2031ee;
+}
+.events {
+  max-height: 235px;
+  overflow: auto;
+  margin: 0.6rem 0;
+}
+.events button {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 4px;
+  border-bottom: 1px solid #2b2d40;
+  background: transparent;
+  font-size: 0.85rem;
+  padding: 0.55rem 0.3rem;
+  gap: 0.6rem;
+}
+.events b {
+  white-space: nowrap;
+  color: #ffab80;
+}
+.timeline {
+  height: 46px;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+}
+.timeline button {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: #b39ae3;
+  border-radius: 3px 3px 0 0;
+  height: var(--h);
+  min-width: 2px;
+}
+.detail {
+  padding: 12px;
+  margin-top: 12px;
+  background: #232535;
+  border-radius: 8px;
+}
+.detail small,
+.detail a {
+  display: block;
+}
+.close {
+  float: right;
+}
+.notice {
+  position: absolute;
+  top: 20%;
+  padding: 1rem;
+}
+.layer-info small {
+  display: block;
+}
+.layer-info h3 {
+  margin-top: 0.8rem;
+}
+.site input {
+  width: 7em;
+}
+.solar-canvas canvas {
+  display: block;
+}
+.solar-layout label {
+  margin: 0.6rem 0;
+}
+.solar-layout .stage {
+  background: radial-gradient(ellipse at center, #18182b, #080b13);
+}
+@media (max-width: 700px) {
+  .observatory > header {
+    gap: 0.5rem;
+    justify-content: space-between;
+    min-height: 54px;
   }
-  a:hover {
-    color: #747bff;
+  .context {
+    display: none;
   }
-  button {
-    background-color: #f9f9f9;
+  .brand {
+    font-size: 0.92rem;
+  }
+  .earth-layout,
+  .solar-layout {
+    flex-direction: column-reverse;
+  }
+  .earth-layout aside,
+  .solar-layout aside {
+    width: 100%;
+    height: 48%;
+    border: 0;
+    border-top: 1px solid var(--line);
+    padding: 14px 18px;
+  }
+  .stage {
+    min-height: 155px;
+  }
+  .camera {
+    bottom: 5px;
+    gap: 4px;
+  }
+  .camera button {
+    font-size: 0.79rem;
+    padding: 0.4rem;
+  }
+  .events {
+    max-height: 170px;
   }
 }

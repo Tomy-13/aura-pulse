@@ -1,82 +1,63 @@
+x-rails: &rails
+  image: ${AURA_RAILS_IMAGE:-aura-pulse-rails:dev}
+  build: ./backend
+  working_dir: /rails
+  environment: &env
+    RAILS_ENV: development
+    DATABASE_URL: postgresql://postgres:password@db:5432/aura_pulse_development
+    AURA_DEMO: ${AURA_DEMO:-0}
+    FLOWISE_URL: ${FLOWISE_URL:-}
+    FLOWISE_CHATFLOW_ID: ${FLOWISE_CHATFLOW_ID:-}
+    FLOWISE_API_KEY: ${FLOWISE_API_KEY:-}
 services:
-  # 1. BASE DE DATOS
   db:
-    image: postgres:15-alpine
-    container_name: aura_pulse_db
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    image: postgis/postgis:15-3.5
     environment:
       POSTGRES_PASSWORD: password
-      POSTGRES_USER: postgres
-    ports:
-      - "5432:5432"
-
-  # 2. REDIS (Para tareas en 2do plano y WebSockets)
-  redis:
-    image: redis:7-alpine
-    container_name: aura_pulse_redis
-    ports:
-      - "6379:6379"
-
-  # 3. BACKEND (Ruby on Rails API)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  prepare:
+    <<: *rails
+    command: ["bash","-ec","bin/rails db:prepare aura:prepare"]
+    depends_on:
+      db: {condition: service_healthy}
   api:
-    build: 
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: aura_pulse_api
-    command: bash -c "rm -f tmp/pids/server.pid && bundle exec rails s -p 3000 -b '0.0.0.0'"
-    volumes:
-      - ./backend:/app
+    <<: *rails
+    command: ["bundle","exec","puma","-b","tcp://0.0.0.0:3000"]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:3000/up]
+      interval: 5s
+      timeout: 3s
+      retries: 25
     ports:
-      - "3001:3000"
+      - "127.0.0.1:${API_PORT:-3001}:3000"
     depends_on:
-      - db
-      - redis
-    environment:
-      RAILS_ENV: development
-      RACK_ENV: development
-      DATABASE_URL: postgresql://postgres:password@db:5432/aura_pulse_development
-      REDIS_URL: redis://redis:6379/1
-
-  # 4. TRABAJADOR EN SEGUNDO PLANO
+      prepare: {condition: service_completed_successfully}
   worker:
-    build: 
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: aura_pulse_worker
-    command: bash -c "bin/jobs"
-    volumes:
-      - ./backend:/app
+    <<: *rails
+    command: ["bin/jobs"]
     depends_on:
-      - db
-      - api
-    environment:
-      RAILS_ENV: development
-      DATABASE_URL: postgresql://postgres:password@db:5432/aura_pulse_development
-      RAILS_LOG_TO_STDOUT: "true"
-
-  # 5. FRONTEND (Vue 3 + Vite)
+      prepare: {condition: service_completed_successfully}
   frontend:
-    image: node:20-alpine
-    container_name: aura_pulse_vue
-    working_dir: /app
-    command: sh -c "if [ ! -f package.json ]; then sleep infinity; else npm run dev -- --host; fi"
-    volumes:
-      - ./frontend:/app
+    build: ./frontend
+    environment:
+      API_TARGET: http://api:3000
     ports:
-      - "5173:5173"
-
-# 6. IA (Flowise)
+      - target: 5173
+        published: "${WEB_PORT:-5173}"
+        host_ip: "${WEB_HOST:-127.0.0.1}"
+    depends_on:
+      api: {condition: service_healthy}
   flowise:
     image: flowiseai/flowise
-    restart: always
-    environment:
-      - PORT=3000
-      - HTTP_SECURITY_CHECK=false
-    ports:
-      - "3000:3000"
-    volumes:
-      - ~/.flowise:/root/.flowise
-
+    profiles: ["chat"]
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: [flowise_data:/root/.flowise]
 volumes:
   postgres_data:
+  flowise_data:

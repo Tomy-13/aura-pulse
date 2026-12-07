@@ -1,0 +1,7 @@
+services:
+  api:
+    volumes: ["./backend:/rails"]
+  worker:
+    volumes: ["./backend:/rails"]
+  prepare:
+    volumes: ["./backend:/rails"]

@@ -1,0 +1,42 @@
+name: Observatorio
+on: [push, pull_request]
+jobs:
+  integracion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: aura-ci
+      AURA_DEMO: "1"
+      API_PORT: "3015"
+      WEB_PORT: "5185"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Preparar base, cola y servicios
+        run: docker compose up --build -d
+      - name: Consultar contexto de demostración a través de Vite
+        run: |
+          curl --fail --retry 15 --retry-all-errors http://127.0.0.1:5185/api/v1/context | jq -e '.demo == true'
+      - name: Probar Rails con PostGIS en una base de pruebas
+        run: |
+          docker compose exec -T -e RAILS_ENV=test -e AURA_DEMO=0 -e PARALLEL_WORKERS=1 -e DATABASE_URL=postgresql://postgres:password@db:5432/aura_pulse_test api bin/rails db:prepare test
+      - name: Compilar Vue y probar efemérides y observaciones
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Probar navegación en escritorio y móvil
+        working-directory: frontend
+        env:
+          APP_URL: http://127.0.0.1:5185
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Diagnóstico de contenedores
+        if: failure()
+        run: docker compose logs --tail=120

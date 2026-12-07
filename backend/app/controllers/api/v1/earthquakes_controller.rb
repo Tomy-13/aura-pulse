@@ -1,7 +1,9 @@
 class Api::V1::EarthquakesController < ApplicationController
+  LEGACY_FIELDS = %i[id external_id magnitude place continent occurred_at is_verified coordinates created_at updated_at].freeze
+
   # Acción original para tu panel de la App (se mantiene igual)
   def index
-    earthquakes = Earthquake.order(occurred_at: :desc).limit(200)
+    earthquakes = Earthquake.select(*LEGACY_FIELDS).order(occurred_at: :desc).limit(200)
     render json: earthquakes
   end
 
@@ -12,7 +14,7 @@ class Api::V1::EarthquakesController < ApplicationController
     min_mag = params[:mag].to_f > 0 ? params[:mag].to_f : 4.5
 
     # Iniciamos la consulta filtrando por magnitud mínima
-    @earthquakes = Earthquake.where("magnitude >= ?", min_mag)
+    @earthquakes = Earthquake.select(*LEGACY_FIELDS).where("magnitude >= ?", min_mag)
     
     # Si el bot envía un país, filtramos por la columna 'place'
     if country.present?

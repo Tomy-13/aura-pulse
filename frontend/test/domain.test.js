@@ -1,0 +1,38 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { AstroTime } from 'astronomy-engine'
+import {physical,visual,trajectory,bodies} from '../src/services/solar.js'
+import {recordFor,orbitPosition,orbitTrack,nextPass} from '../src/services/orbit.js'
+import {readObservation,encodeObservation,countryCamera,viewportBox} from '../src/services/observation.js'
+import {latestRequest} from '../src/services/api.js'
+test('Horizons J2000, centro Sol, EQJ, AU. Tolerancia 0.0001 UA',()=>{
+  const ref=JSON.parse(fs.readFileSync(new URL('./fixtures/jpl-j2000.json',import.meta.url)))
+  for(const [body,expected] of Object.entries(ref)){
+    const {x,y,z}=physical(body,AstroTime.FromTerrestrialTime(0))
+    assert.ok(Math.hypot(x-expected[0],y-expected[1],z-expected[2]) < .0001)
+  }
+  const date=new Date('2026-12-07T12:00:00Z')
+  for(const body of Object.keys(bodies)){assert.ok(visual(body,date).every(Number.isFinite))}
+  assert.ok(trajectory('Moon',date).every(p=>Math.hypot(...p)<3))
+})
+test('selección, capas, evento y cámara sobreviven al enlace',()=>{
+  const s=readObservation('?country=CHL&layers=iss,weather&event=x&rotate=0&altitude=.5&scene=solar')
+  assert.deepEqual(readObservation(encodeObservation(s)),s)
+  const c=countryCamera({geometry:{type:'Polygon',coordinates:[[[179,-16],[-179,-16],[-179,-18],[179,-18],[179,-16]]]}})
+  assert.equal(Math.abs(c.lng),180);assert.ok(c.altitude<1)
+  assert.ok(Number(viewportBox(c).split(',')[0])>0)
+})
+test('una respuesta tardía no reemplaza a una nueva',async()=>{
+  const r=latestRequest();const values=[];let complete
+  const old=r.run(()=>new Promise(resolve=>complete=resolve),v=>values.push(v),assert.fail)
+  await r.run(async()=>2,v=>values.push(v),assert.fail)
+  complete(1);await old;assert.deepEqual(values,[2])
+})
+test('EEI estimada y paso geométrico dentro de la ventana',()=>{
+  const record=recordFor({NORAD_CAT_ID:'25544',EPOCH:'2026-12-07T12:00:00',MEAN_MOTION:15.49,ECCENTRICITY:.0005,INCLINATION:51.64,RA_OF_ASC_NODE:104.2,ARG_OF_PERICENTER:54.5,MEAN_ANOMALY:61.3,MEAN_MOTION_DOT:.00013,MEAN_MOTION_DDOT:0,BSTAR:.00022})
+  const date=new Date('2026-12-07T12:00:00Z'),p=orbitPosition(record,date)
+  assert.ok(p.km>300&&p.km<500);assert.ok(orbitTrack(record,date).length>=40)
+  const pass=nextPass(record,date,-33.45,-70.66)
+  assert.ok(Date.parse(pass.time)>=+date&&Date.parse(pass.time)<=+date+48*3600000)
+})

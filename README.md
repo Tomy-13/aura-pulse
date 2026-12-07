@@ -1,0 +1,112 @@
+# Aura Pulse
+
+Observatorio local en español. Selecciona Chile en el globo o en el buscador para detener el giro, acercarte al país y filtrar el radar. Elige una barra de la línea temporal para explorar sus eventos. Un clic sobre un epicentro o su fila abre la misma ficha. La dirección del navegador conserva país, punto de observación, cámara, evento, capas y fechas. Desde **Sistema Solar** puedes explorar el Sol, los ocho planetas y la Luna, enfocar un cuerpo y avanzar el reloj.
+
+## Arranque local
+
+Necesitas Docker Engine y Docker Compose v2. La imagen de frontend instala las dependencias del archivo de bloqueo con Node 22 y `npm ci`. Ejecuta desde la raíz del repositorio.
+
+```bash
+docker compose up -d --build
+docker compose ps -a
+curl -fsS http://127.0.0.1:5173/api/v1/context
+```
+
+Abre [Aura Pulse local](http://127.0.0.1:5173/). Compose inicia PostgreSQL 15 con PostGIS, ejecuta la preparación de Rails, espera a que la API responda y publica Vite. El contenedor `prepare` debe terminar con código 0. El worker de Solid Queue comparte PostgreSQL con la API. En modo real, el radar se llena tras la primera ingesta de USGS.
+
+| Variable | Predeterminado | Uso |
+|---|---|---|
+| `WEB_HOST`, `WEB_PORT` | `127.0.0.1`, `5173` | Dirección y puerto publicados por Docker. |
+| `API_PORT` | `3001` | Puerto de Rails en el loopback IPv4 del host. |
+| `AURA_DEMO` | `0` | Con `1`, activa datos locales y el instante de referencia del 7 de diciembre de 2026 a las 12:00 UTC. Usa un volumen independiente para cada modo. |
+| `API_TARGET` | `http://127.0.0.1:3001` con Vite en el host | Compose configura `http://api:3000`. El navegador consulta `/api/v1` en el origen de la página. |
+| `FLOWISE_URL`, `FLOWISE_CHATFLOW_ID`, `FLOWISE_API_KEY` | Vacías | Configuración opcional del chatbot en el servidor. |
+
+Si otra aplicación usa el puerto IPv4 5173, usa `WEB_HOST=::1 docker compose up -d --build` y abre [el observatorio por IPv6](http://[::1]:5173/). Para desarrollo de Rails con recarga de código, añade `-f docker-compose.yml -f compose.dev.yml` a Compose. Tanto la imagen como el montaje usan `/rails`. Para desarrollar Vue en el host, arranca `docker compose up --build -d api worker` y ejecuta `npm ci && npm run dev -- --port 5173 --strictPort` desde `frontend` con Node 22.12 o posterior de la serie 22. Para servir `frontend/dist`, configura el servidor web para entregar `index.html` y reenviar `/api/` a Rails conservando el prefijo. Las credenciales de PostgreSQL incluidas son para el entorno local.
+
+## Migrar una instalación existente
+
+La migración añade columnas de procedencia a `earthquakes`, un punto de epicentro con SRID 4326, un disparador para las escrituras futuras, polígonos de países y caché de proveedores. Rellena las coordenadas anteriores en lotes de 500 y añade índices GiST. Los arrays de coordenadas anteriores conservan el orden longitud, latitud y profundidad. Rails usa `backend/db/structure.sql` para reconstruir funciones, geometrías, índices y tablas de Solid Queue.
+
+Haz primero una restauración lógica en un proyecto nuevo. Los comandos siguientes corresponden a la base de desarrollo del Compose anterior. Ejecuta el primer comando mientras el contenedor original esté activo. Para un cambio definitivo, detén primero sus escritores y crea un respaldo final para que incluya los últimos registros.
+
+```bash
+umask 077
+docker exec aura_pulse_db pg_dump -U postgres -Fc aura_pulse_development > aura-anterior.dump
+docker exec -i aura_pulse_db pg_restore --list < aura-anterior.dump > /dev/null
+export COMPOSE_PROJECT_NAME=aura-migracion
+export API_PORT=3014 WEB_PORT=5184
+docker compose up -d --wait db
+docker compose exec -T db createdb -U postgres aura_pulse_development
+docker compose exec -T db pg_restore --exit-on-error --no-owner -U postgres -d aura_pulse_development < aura-anterior.dump
+docker compose up -d --build
+docker compose logs prepare
+docker compose exec -T db psql -U postgres -d aura_pulse_development -c 'SELECT postgis_lib_version(), count(*), count(epicenter) FROM earthquakes;'
+docker compose exec -T db psql -U postgres -d aura_pulse_development -c "SELECT indexname FROM pg_indexes WHERE tablename IN ('countries','earthquakes') ORDER BY 1;"
+curl -fsS "http://127.0.0.1:5184/api/v1/layers/earthquakes?country=CHL"
+```
+
+`createdb` se ejecuta sobre el volumen nuevo y vacío. Comprueba que el total coincide con tu respaldo antes de activar la ingesta, que las coordenadas válidas tienen epicentro y que existen los índices `earthquakes_epicenter` y `countries_boundary`. Ajusta los puertos del proyecto migrado cuando hayas comprobado las consultas. Para volver a la versión anterior, detén el proyecto nuevo con `docker compose stop`, regresa al checkout anterior y arranca sus contenedores con el proyecto y volumen originales. Conserva ambos volúmenes y el archivo de respaldo hasta verificar la recuperación.
+
+## Flujos y contratos
+
+Solid Queue programa el feed mensual M4.5+ cada tres minutos. Rails valida los eventos y conserva la revisión más reciente por `external_id`. PostGIS filtra los registros completos antes de calcular recuentos y paginar. La pertenencia territorial usa `ST_Covers` sobre la geometría simplificada de Natural Earth. Los sismos mar adentro pueden verse con un rectángulo geográfico. Para importar hasta 31 días seguidos del catálogo FDSN, se pagina por día y se guarda el último día completado. Repetir el comando permite reanudarlo.
+
+```bash
+docker compose exec -T -e FROM=2024-01-01 -e TO=2024-01-07 api bin/rails aura:history
+```
+
+Las capas responden con `data` y `meta`. `source`, `mode`, `status` y `fetched_at` identifican procedencia, naturaleza, frescura y última descarga. `fresh` identifica datos vigentes, `stale` la última respuesta conservada y `unavailable` la falta de datos utilizables. Una consulta válida con cero eventos tiene `meta.total = 0`. La API usa ISO 8601 UTC. La interfaz presenta hora local para observaciones y UTC en el reloj solar.
+
+| Ruta bajo `/api/v1` | Parámetros y respuesta |
+|---|---|
+| `GET /context` | `demo` y reloj `now`. |
+| `GET /countries` | Features GeoJSON con `id` de Natural Earth, nombre en español y multipolígono. Chile es `CHL`. |
+| `GET /layers/earthquakes` | `from` inclusivo y `to` exclusivo, máximo 366 días, `min_mag`, `country`, `bbox=oeste,sur,este,norte`, `view=clusters\|points`, `limit=1..500`, `cursor`. Devuelve eventos, agrupaciones cuando se solicitan y hasta 24 barras sobre todas las coincidencias. `meta` incluye total, cantidad en la página, siguiente cursor y fechas extremas del archivo local. Las fechas extremas pueden abarcar huecos. |
+| `GET /layers/earthquakes/:external_id` | Identificador USGS, magnitud, lugar, coordenadas, profundidad en km, instante de ocurrencia y enlace si lo publica el proveedor. |
+| `GET /layers/weather` | `lat` y `lng`. Hasta 24 horas de temperatura (°C), precipitación (mm) y viento (km/h), con coordenadas del pronóstico. |
+| `GET /layers/imagery` | `date=AAAA-MM-DD`. MODIS Terra en color natural. Fecha solicitada y servida, plantilla WMTS, EPSG:3857 y niveles 0–9. Si hay un hueco se selecciona la fecha disponible anterior. Antes de la primera captura se indica indisponibilidad. |
+| `GET /layers/iss` | Objeto OMM del catálogo 25544, época del modelo y hora de descarga. Vue usa SGP4 para estimar posición, trayectoria y el siguiente paso por encima de 10° durante las próximas 48 horas. |
+| `GET /layers/aircraft` | `bbox` y `at` opcionales. Aeronaves ficticias `SIM-…`, coordenadas, rumbo en grados, altitud en metros y hora de simulación. La misma fecha y región producen el mismo resultado. |
+| `GET /earthquakes` y `GET /earthquakes/search` | Contratos anteriores en forma de array. El primero devuelve hasta 200 eventos. La búsqueda acepta `country` como texto del lugar y `mag` para devolver hasta cinco coincidencias. |
+| `GET /chat` y `POST /chat` | Estado `enabled` y predicción con cuerpo JSON `{"message":"…"}`. Hasta 2.000 caracteres y diez solicitudes por minuto por cliente. |
+
+```bash
+curl -fsS 'http://127.0.0.1:5173/api/v1/layers/earthquakes?country=CHL&min_mag=4.5&limit=5'
+curl -fsS 'http://127.0.0.1:5173/api/v1/layers/earthquakes?bbox=175,-25,-175,-10&view=clusters'
+curl -fsS 'http://127.0.0.1:5173/api/v1/layers/weather?lat=-33.45&lng=-70.66'
+curl -fsS 'http://127.0.0.1:5173/api/v1/layers/imagery?date=2026-12-01'
+curl -fsS 'http://127.0.0.1:5173/api/v1/layers/aircraft?bbox=-75,-38,-68,-30&at=2026-12-07T12:00:00Z'
+```
+
+Los adaptadores climatológico, orbital y de imágenes comparten snapshots persistentes y serializan las solicitudes por clave. El clima se almacena durante 30 minutos por coordenadas redondeadas a centésimas de grado. El catálogo de imágenes se conserva 12 horas. La EEI admite una consulta cada dos horas. Un error HTTP de CelesTrak suspende las descargas automáticas incluso después de reiniciar Rails. Tras comprobar la respuesta y corregir su causa, un operador puede reactivar el elemento con `docker compose exec api bin/rails runner 'ProviderSnapshot.find_by!(key: "iss:25544").update!(suspended: false)'`. La espera mínima sigue vigente. Los fallos de teselas dejan visible la textura base.
+
+El chat se habilita al configurar las tres variables de Flowise en Rails. Para usar el servicio opcional, inicia `docker compose --profile chat up -d`, configura tu flujo en Flowise y usa `http://flowise:3000` como URL interna. El repositorio requiere un flujo configurado por el operador. **Revoca la clave publicada en la versión anterior**, crea otra en Flowise, configúrala en `FLOWISE_API_KEY` y recrea la API. Usa una clave diferente para cada entorno. La prueba de Rails sustituye el proveedor y verifica el destino y el contenido de la predicción. [Documentación de Flowise](https://docs.flowiseai.com/api-reference/prediction)
+
+## Pruebas reproducibles
+
+Desde la raíz, usa un proyecto y un volumen independientes. En demostración, la API, los elementos orbitales, las aeronaves y la captura satelital funcionan con datos locales. La interfaz identifica el modo de demostración.
+
+```bash
+export COMPOSE_PROJECT_NAME=aura-demo AURA_DEMO=1 WEB_PORT=5185 API_PORT=3015
+docker compose up -d --build
+curl -fsS http://127.0.0.1:5185/api/v1/context
+docker compose exec -T -e RAILS_ENV=test -e AURA_DEMO=0 -e PARALLEL_WORKERS=1 -e DATABASE_URL=postgresql://postgres:password@db:5432/aura_pulse_test api bin/rails db:prepare test
+cd frontend
+npm ci
+npm test
+npm run build
+npx playwright install chromium
+APP_URL=http://127.0.0.1:5185 npm run test:e2e
+```
+
+La prueba astronómica compara Tierra, Marte y Luna con vectores geométricos de Horizons, centros 399, 499 y 301, respectivamente, origen en el Sol (`500@10`), plano del marco ICRF, unidades UA y fecha juliana 2451545.0 TDB. Usa una tolerancia de 0,0001 UA y datos fijados en `frontend/test/fixtures/jpl-j2000.json`. Astronomy Engine calcula posiciones en el sistema ecuatorial J2000. El render convierte a eclíptica, comprime distancias y magnifica los radios. La Luna se dibuja respecto a la Tierra. Las fichas conservan las distancias físicas. [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) · [Astronomy Engine](https://github.com/cosinekitty/astronomy)
+
+## Fuentes y atribución
+
+- Sismos del USGS. El catálogo histórico y el feed periódico se importan con el identificador de evento del proveedor. [USGS GeoJSON](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) · [Catálogo FDSN](https://earthquake.usgs.gov/fdsnws/event/1/)
+- Polígonos de Natural Earth 1:110m, admin 0 countries, versión 5.1.2, dominio público. La fuente versionada está en `backend/data/countries.geojson`. [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)
+- Pronóstico de Open-Meteo. El acceso gratuito de esta integración corresponde a uso no comercial y está sujeto a los límites publicados por el proveedor. [Condiciones y atribución](https://open-meteo.com/en/terms)
+- Imágenes MODIS Terra distribuidas por NASA GIBS. El globo usa la textura terrestre Blue Marble del ejemplo de ThreeGlobe y una captura global de GIBS del 1 de diciembre de 2026 para la demo. Los demás cuerpos usan materiales generados en Three.js. [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/) · [Recurso de ThreeGlobe](https://github.com/vasturiano/three-globe/tree/master/example/img)
+- Elementos GP de CelesTrak y propagación local con satellite.js. El paso previsto expresa elevación geométrica sobre el horizonte. [Política de CelesTrak](https://celestrak.org/usage-policy.php) · [satellite.js](https://github.com/shashwatak/satellite-js)
+- Los aviones usan el adaptador `SimulatedAircraft.positions(bbox, time)`. Un proveedor autorizado puede implementar ese mismo contrato de posiciones. La integración operativa de OpenSky requiere su autorización escrita. [Condiciones de OpenSky](https://opensky-network.org/about/terms-of-use)

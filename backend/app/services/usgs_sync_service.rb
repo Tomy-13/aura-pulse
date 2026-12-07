@@ -1,100 +1,54 @@
-require 'net/http'
-require 'json'
-
 class UsgsSyncService
-  # Usamos freeze para evitar que la constante se modifique accidentalmente en memoria
-  API_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson'.freeze
+  FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson"
+  CATALOG = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 
-  # Patrón de diseño estándar: El método de clase instancia la clase y ejecuta el proceso
   def self.call
-    new.call
+    state = ProviderSnapshot.create_or_find_by!(key: "usgs")
+    body = Observatory.demo? ? Rails.root.join("data/demo-earthquakes.json").read : ProviderHttp.read(FEED)
+    ingest(JSON.parse(body).fetch("features"))
+    state.update!(fetched_at: Time.current, error: nil)
+  rescue StandardError => error
+    state&.update!(error: error.class.name)
+    raise
   end
 
-  def call
-    Rails.logger.info("📡 [UsgsSyncService] Iniciando conexión con el satélite de la USGS...")
-
-    response = fetch_data
-    return unless response # Si la red falla, abortamos con gracia sin crashear el sistema
-
-    data = parse_json(response)
-    return unless data && data['features'].present? # Si el JSON viene vacío o roto, abortamos
-
-    process_earthquakes(data['features'])
-  rescue StandardError => e
-    # Capturador global de errores inesperados (Evita que el servidor muera)
-    Rails.logger.error("🚨 [UsgsSyncService] Error crítico del sistema: #{e.message}")
-    Rails.logger.error(e.backtrace.join("\n"))
-  end
-
-  private
-
-  def fetch_data
-    uri = URI(API_URL)
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = true
-    
-    # ⏱️ TIMEOUTS: Vital para que tu servidor no se quede congelado si la USGS no responde
-    http.open_timeout = 10 # Segundos máximos para conectar
-    http.read_timeout = 10 # Segundos máximos para recibir los datos
-
-    request = Net::HTTP::Get.new(uri.request_uri)
-    response = http.request(request)
-
-    unless response.is_a?(Net::HTTPSuccess)
-      Rails.logger.error("🔴 [UsgsSyncService] USGS API respondió con error HTTP: #{response.code}")
-      return nil
-    end
-
-    response.body
-  rescue Net::OpenTimeout, Net::ReadTimeout => e
-    Rails.logger.error("⏳ [UsgsSyncService] Tiempo de espera agotado (Timeout): #{e.message}")
-    nil
-  rescue SocketError => e
-    Rails.logger.error("🔌 [UsgsSyncService] Problema de red o DNS (SocketError): #{e.message}")
-    nil
-  end
-
-  def parse_json(body)
-    JSON.parse(body)
-  rescue JSON::ParserError => e
-    Rails.logger.error("🧩 [UsgsSyncService] El archivo de la USGS no es un JSON válido: #{e.message}")
-    nil
-  end
-
-  def process_earthquakes(features)
-    nuevos = 0
-    actualizados = 0
-
-    # 🗄️ TRANSACTION: Abre la base de datos una sola vez para procesar todos los sismos. 
-    # Si algo falla a la mitad, no guarda datos corruptos. Aumenta la velocidad x10.
-    ActiveRecord::Base.transaction do
-      features.each do |feature|
-        props = feature['properties']
-        geom = feature['geometry']
-
-        # Validación de seguridad defensiva por si un sismo viene sin coordenadas
-        next unless props.present? && geom.present? && geom['coordinates'].is_a?(Array)
-
-        earthquake = Earthquake.find_or_initialize_by(external_id: feature['id'])
-        es_nuevo = earthquake.new_record?
-        
-        earthquake.assign_attributes(
-          magnitude: props['mag'],
-          place: props['place'],
-          occurred_at: Time.at(props['time'] / 1000.0),
-          coordinates: geom['coordinates'],
-          continent: 'Global' # TODO: Filtrado geográfico
-        )
-
-        if earthquake.save
-          es_nuevo ? nuevos += 1 : actualizados += 1
-        else
-          # Si un sismo no se puede guardar, logueamos el error exacto pero no detenemos el bucle
-          Rails.logger.warn("⚠️ [UsgsSyncService] Sismo omitido (#{feature['id']}): #{earthquake.errors.full_messages.to_sentence}")
-        end
+  def self.backfill(first, last)
+    raise ArgumentError, "Intervalo máximo de 31 días" unless (0..30).cover?((last-first).to_i)
+    (first..last).each do |day|
+      checkpoint = ProviderSnapshot.create_or_find_by!(key: "history:#{day}")
+      next if checkpoint.fetched_at
+      offset = 1
+      loop do
+        query = { format: "geojson", starttime: day.iso8601, endtime: (day+1).iso8601, minmagnitude: 4.5, orderby: "time-asc", limit: 1000, offset: offset }
+        batch = JSON.parse(ProviderHttp.read(CATALOG, query: query)).fetch("features")
+        ingest(batch)
+        break if batch.size < 1000
+        offset += batch.size
       end
+      checkpoint.update!(fetched_at: Time.current)
     end
+  end
 
-    Rails.logger.info("✅ [UsgsSyncService] Sincronización completa: #{nuevos} nuevos, #{actualizados} actualizados.")
+  def self.ingest(features)
+    rows = features.filter_map do |feature|
+      properties = feature.fetch("properties")
+      id = feature.fetch("id").to_s
+      coords = feature.fetch("geometry").fetch("coordinates").map { |value| Float(value) }
+      next unless id.present? && coords.size == 3 && coords.all?(&:finite?) && (-180..180).cover?(coords[0]) && (-90..90).cover?(coords[1])
+      magnitude = Float(properties.fetch("mag"))
+      next unless magnitude.finite?
+      { external_id: id, place: properties["place"].presence || "Ubicación sin nombre", magnitude: magnitude,
+        coordinates: coords, occurred_at: Time.at(Integer(properties.fetch("time")) / 1000.0),
+        source_updated_at: Time.at(Integer(properties["updated"] || properties.fetch("time")) / 1000.0),
+        source_url: properties["url"].to_s.start_with?("https://earthquake.usgs.gov/") ? properties["url"] : nil, continent: "Global" }
+    rescue KeyError, ArgumentError, TypeError, NoMethodError
+      nil
+    end
+    raise ArgumentError, "El proveedor devolvió una colección sin eventos válidos" if rows.empty? && features.any?
+    rows = rows.group_by { |r| r[:external_id] }.values.map { |group| group.max_by { |r| r[:source_updated_at] } }
+    columns = %w[place magnitude coordinates occurred_at source_updated_at source_url]
+    updates = columns.map { |name| "#{name}=EXCLUDED.#{name}" }.join(",")
+    sql = "#{updates},updated_at=CURRENT_TIMESTAMP WHERE earthquakes.source_updated_at IS NULL OR EXCLUDED.source_updated_at > earthquakes.source_updated_at"
+    Earthquake.upsert_all(rows, unique_by: :external_id, on_duplicate: Arel.sql(sql)) unless rows.empty?
   end
 end

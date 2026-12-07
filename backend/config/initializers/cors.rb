@@ -1,9 +1,1 @@
-Rails.application.config.middleware.insert_before 0, Rack::Cors do
-  allow do
-    origins "*"
-
-    resource "*",
-      headers: :any,
-      methods: [:get, :post, :put, :patch, :delete, :options, :head]
-  end
-end
+# La interfaz y la API comparten origen mediante el proxy de Vite o el proxy de producción.

@@ -8,7 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test test/domain.test.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:docker": "docker run --rm --network host --ipc host --user \"$(id -u):$(id -g)\" -e HOME=/tmp -e CI -e APP_URL -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v$(node -p \"require('@playwright/test/package.json').version\")-noble npx playwright test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@lucide/vue": "^1.88.0",
@@ -20,8 +24,14 @@
     "vue": "^3.5.25"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@vitejs/plugin-vue": "^6.0.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "vite": "^7.3.1"
   }
 }

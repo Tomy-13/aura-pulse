@@ -1,0 +1,87 @@
+# Aura Pulse
+
+Observatorio en español: globo terrestre con sismos y capas en vivo, más un explorador del Sistema Solar. Es un proyecto personal: no hay Jira ni historias, y los PR no se ligan a tickets. Commits y PR en inglés. La interfaz, los comentarios y la documentación van en español.
+
+## Arquitectura
+
+- `backend/`: Rails 8 en modo API con PostgreSQL 15 y PostGIS. Solid Queue ejecuta la sincronización de USGS.
+- `frontend/`: Vue 3 con Vite y globe.gl (three.js). No usa router ni store: el estado de la observación vive en la URL.
+- `docker-compose.yml`: servicios `db`, `prepare` (`db:prepare aura:prepare`), `api`, `worker` y `frontend`, más `flowise` en el perfil `chat`. `compose.dev.yml` monta `backend/` para recargar código.
+
+### Capas terrestres
+
+Una capa se compone de tres piezas:
+
+1. Un método en `EarthLayers` (`backend/app/services/earth_layers.rb`) que valida la entrada con `LayerParams` y obtiene los datos con `ProviderSnapshot.fetch_data(key, ttl:)`.
+2. Una acción en `Api::V1::LayersController`, generada para `weather iss aircraft imagery` (cualquier error de entrada se convierte en una respuesta 400). La respuesta tiene status 503 cuando `meta.status == "unavailable"`.
+3. Una ruta en `config/routes.rb` (`layers/<nombre>`) y el botón correspondiente en `layerNames` (`frontend/src/services/observation.js`) y en `LayersPanel.vue`.
+
+Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQuery` los filtra en PostGIS y pagina, y el controlador expone `earthquakes` y `event`. Los países se importan desde `backend/data/countries.geojson` con `Observatory.import_countries`, que descarta astillas de `ST_MakeValid` y fuerza sentido horario.
+
+### Snapshots de proveedores
+
+`ProviderSnapshot` persiste la última respuesta de cada proveedor por clave y serializa las solicitudes con `with_lock`.
+
+- Con `ttl`, `cooldown` y `suspend_http` se controla la frecuencia de consulta y la suspensión ante errores HTTP.
+- `envelope(source, mode, ttl)` genera el contrato `{data, meta: {source, mode, status, fetched_at, demo}}`, donde `status` es `fresh`, `stale` o `unavailable`.
+- Las llamadas HTTP pasan por `ProviderHttp.read`, para que los tests puedan sustituirlo.
+
+### Modo demo
+
+`AURA_DEMO=1` congela el reloj en `Observatory::DEMO_TIME` (7 de diciembre de 2026, 12:00 UTC). En este modo cada capa responde con datos locales: `backend/data/demo-*`, el bloque `if Observatory.demo?` de cada método y `frontend/public/maps/gibs-demo.jpg`. `aura:prepare` impide mezclar en un volumen datos demo y reales, así que cada modo necesita su propio `COMPOSE_PROJECT_NAME`. Toda capa nueva debe funcionar en demo sin red.
+
+### Frontend
+
+- `App.vue` orquesta escenas, capas y paneles. `observation.js` lee y escribe la URL (`readObservation`/`encodeObservation`) y contiene la geometría pura (cámara del país, `globeCountries`, cajas de vista).
+- `GlobeView.vue` encapsula globe.gl. `SolarView.vue` y el resto de componentes pesados se cargan con `defineAsyncComponent`.
+- `api.js` expone `api(path, params, signal)` y `latestRequest()`, que descarta respuestas tardías.
+- La lógica pura va en `src/services/*.js` y se prueba en `test/domain.test.js`.
+
+## Convenciones
+
+- No agregues variables de entorno salvo que sea imprescindible.
+- Sigue el patrón existente antes de introducir abstracciones nuevas.
+- Atribuye a cada fuente de datos en README y en `meta.source`.
+- Prettier con su configuración por defecto (`frontend/.prettierrc.json`) y ESLint con el preset `flat/recommended` de `eslint-plugin-vue` más `eslint-config-prettier`. CI falla con errores de lint o de formato. Los avisos de ESLint no lo hacen fallar.
+- `frontend/.prettierignore` lista archivos anteriores a Prettier. Si tocas uno, formatéalo y quítalo de la lista.
+- El backend no tiene linter configurado. Imita el estilo compacto del archivo que edites.
+
+## Cómo correr
+
+El stack de desarrollo en modo demo usa los puertos que esperan los tests: web 5185 y API 3015.
+
+```bash
+export COMPOSE_PROJECT_NAME=aura-demo AURA_DEMO=1 WEB_PORT=5185 API_PORT=3015
+docker compose up -d --build
+curl -fsS http://127.0.0.1:5185/api/v1/context   # {"demo":true,...}
+```
+
+Para trabajar en Vue en el host con Node 22, con el API del stack demo:
+
+```bash
+cd frontend && API_TARGET=http://127.0.0.1:3015 npm run dev -- --port 5185 --strictPort
+```
+
+Tras cambiar la importación de países, vuelve a importarlos con `docker compose exec api bin/rails aura:prepare`.
+
+## Tests
+
+Todos se ejecutan desde la raíz con el stack demo levantado.
+
+```bash
+# Backend (Rails + PostGIS, base de pruebas aparte)
+docker compose exec -T -e RAILS_ENV=test -e AURA_DEMO=0 -e PARALLEL_WORKERS=1 \
+  -e DATABASE_URL=postgresql://postgres:password@db:5432/aura_pulse_test api bin/rails db:prepare test
+
+cd frontend
+npm test                 # dominio (node:test)
+npm run lint             # ESLint
+npm run format:check     # Prettier
+npm run build
+APP_URL=http://127.0.0.1:5185 npm run test:e2e:docker   # e2e y capturas en Docker
+```
+
+- Los e2e (`test/browser/`) corren en escritorio y móvil.
+- `visual.spec.js` compara capturas de referencia del modo demo en `test/browser/visual.spec.js-snapshots/`. Esas referencias se generan y comparan solo dentro de la imagen oficial de Playwright (`npm run test:e2e:docker`), con la misma versión que `@playwright/test`, porque el render WebGL y las fuentes cambian entre máquinas. `npm run test:e2e` en el host sirve para los demás tests.
+- Si un cambio visual es intencional, regenera las referencias con `npm run test:e2e:docker -- visual --update-snapshots` y revisa las imágenes antes de hacer commit.
+- La skill `.claude/skills/aura-demo` describe cómo levantar el stack y sacar capturas.

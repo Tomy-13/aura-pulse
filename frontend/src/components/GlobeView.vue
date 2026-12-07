@@ -21,7 +21,7 @@ const emit = defineEmits([
   "country",
   "event",
   "flight",
-  "site",
+  "ocean",
   "camera",
   "pause",
   "cluster",
@@ -69,7 +69,7 @@ function go(camera, ms = 650) {
   );
 }
 let imageGeneration = 0;
-async function imagery() {
+async function loadImagery() {
   const generation = ++imageGeneration;
   if (!globe) return;
   globe.globeTileEngineUrl(null).globeTileEngineClearCache();
@@ -96,7 +96,7 @@ watch(
   () => props.imagery,
   () => {
     globe?.globeImageUrl("/maps/earth.jpg");
-    imagery();
+    loadImagery();
   },
 );
 watch(
@@ -138,7 +138,7 @@ onMounted(() => {
         if (!e.auraMarker) emit("country", f, p);
       })
       .onGlobeClick((p, e) => {
-        if (!e.auraMarker) emit("site", p);
+        if (!e.auraMarker) emit("ocean");
       })
       .pointLat((d) => d.coordinates[1])
       .pointLng((d) => d.coordinates[0])
@@ -179,7 +179,7 @@ onMounted(() => {
     ready.value = globe;
     highlight();
     paint();
-    imagery();
+    loadImagery();
   } catch (error) {
     console.error("Globo", error);
     problem.value =

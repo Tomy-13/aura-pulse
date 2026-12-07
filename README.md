@@ -1,6 +1,6 @@
 # Aura Pulse
 
-Observatorio local en español. Selecciona Chile en el globo o en el buscador para detener el giro, acercarte al país y filtrar el radar. Elige una barra de la línea temporal para explorar sus eventos. Un clic sobre un epicentro o su fila abre la misma ficha. La dirección del navegador conserva país, punto de observación, cámara, evento, capas y fechas. Desde **Sistema Solar** puedes explorar el Sol, los ocho planetas y la Luna, enfocar un cuerpo y avanzar el reloj.
+Observatorio local en español. Selecciona Chile en el globo o en el buscador para detener el giro, acercarte al país y filtrar el radar. Elige una barra de la línea temporal para explorar sus eventos. Un clic sobre un epicentro o su fila abre la misma ficha. Un clic en el océano quita la selección y vuelve a la vista global. La dirección del navegador conserva país, punto de observación, cámara, evento, capas y fechas. Desde **Sistema Solar** puedes explorar el Sol, los ocho planetas y la Luna, enfocar un cuerpo y avanzar el reloj.
 
 ## Arranque local
 
@@ -94,11 +94,14 @@ curl -fsS http://127.0.0.1:5185/api/v1/context
 docker compose exec -T -e RAILS_ENV=test -e AURA_DEMO=0 -e PARALLEL_WORKERS=1 -e DATABASE_URL=postgresql://postgres:password@db:5432/aura_pulse_test api bin/rails db:prepare test
 cd frontend
 npm ci
+npm run lint
+npm run format:check
 npm test
 npm run build
-npx playwright install chromium
-APP_URL=http://127.0.0.1:5185 npm run test:e2e
+APP_URL=http://127.0.0.1:5185 npm run test:e2e:docker
 ```
+
+Las pruebas de navegador se ejecutan en la imagen Docker oficial de Playwright, con la misma versión que `@playwright/test`. Así las capturas de referencia de `frontend/test/browser/visual.spec.js-snapshots/` se comparan con el mismo render en local y en CI. Si un cambio visual es intencional, regenera las referencias con `npm run test:e2e:docker -- visual --update-snapshots` y revisa las imágenes antes de confirmar el cambio.
 
 La prueba astronómica compara Tierra, Marte y Luna con vectores geométricos de Horizons, centros 399, 499 y 301, respectivamente, origen en el Sol (`500@10`), plano del marco ICRF, unidades UA y fecha juliana 2451545.0 TDB. Usa una tolerancia de 0,0001 UA y datos fijados en `frontend/test/fixtures/jpl-j2000.json`. Astronomy Engine calcula posiciones en el sistema ecuatorial J2000. El render convierte a eclíptica, comprime distancias y magnifica los radios. La Luna se dibuja respecto a la Tierra. Las fichas conservan las distancias físicas. [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) · [Astronomy Engine](https://github.com/cosinekitty/astronomy)
 

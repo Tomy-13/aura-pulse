@@ -24,19 +24,19 @@ jobs:
       - name: Probar Rails con PostGIS en una base de pruebas
         run: |
           docker compose exec -T -e RAILS_ENV=test -e AURA_DEMO=0 -e PARALLEL_WORKERS=1 -e DATABASE_URL=postgresql://postgres:password@db:5432/aura_pulse_test api bin/rails db:prepare test
-      - name: Compilar Vue y probar efemérides y observaciones
+      - name: Revisar estilo, compilar Vue y probar efemérides y observaciones
         working-directory: frontend
         run: |
           npm ci
+          npm run lint
+          npm run format:check
           npm test
           npm run build
-      - name: Probar navegación en escritorio y móvil
+      - name: Probar navegación y capturas de referencia en escritorio y móvil
         working-directory: frontend
         env:
           APP_URL: http://127.0.0.1:5185
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:e2e
+        run: npm run test:e2e:docker
       - name: Diagnóstico de contenedores
         if: failure()
         run: docker compose logs --tail=120

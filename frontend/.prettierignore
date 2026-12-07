@@ -1,0 +1,12 @@
+dist/
+test-results/
+playwright-report/
+public/
+test/fixtures/
+test/browser/*-snapshots/
+
+# Archivos anteriores a Prettier. Al modificar uno, formatéalo y quítalo de esta lista.
+index.html
+src/main.js
+src/services/mapService.js
+test/domain.test.js

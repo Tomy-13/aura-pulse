@@ -464,7 +464,7 @@ onBeforeUnmount(() => {
             @change="changeDate($event.target.value)" /></label
         ><label
           >Velocidad<select v-model.number="speed">
-            <option v-for="d in [0.1, 1, 7, 30]" :value="d">
+            <option v-for="d in [0.1, 1, 7, 30]" :key="d" :value="d">
               {{ d }} días por segundo
             </option>
           </select></label

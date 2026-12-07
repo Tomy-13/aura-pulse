@@ -21,10 +21,14 @@ export function readObservation(search) {
     layers: (p.get("layers") ?? "earthquakes")
       .split(",")
       .filter((k) => layerNames.includes(k)),
-    days: num("days", 7, 1, 30),
-    mag: num("mag", 4.5, 0, 10),
+    days: num("days", 30, 1, 30),
+    mag:
+      !p.has("mag") || p.get("mag") === "all"
+        ? "all"
+        : num("mag", 4.5, -10, 12),
     from: date("from"),
     to: date("to"),
+    flight: /^SIM-\d{3}$/.test(p.get("flight") || "") ? p.get("flight") : "",
     event: p.get("event") || "",
     rotating: p.get("rotate") !== "0",
     imageDate: date("imageDate").slice(0, 10),

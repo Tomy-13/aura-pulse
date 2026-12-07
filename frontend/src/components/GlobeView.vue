@@ -1,10 +1,18 @@
 <script setup>
-import { onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { addCelestialSky } from "../services/celestialSky.js";
+import { addEarthquakeMarkers } from "../services/earthquakeMarkers.js";
+import AircraftOverlay from "./AircraftOverlay.vue";
 import Globe from "globe.gl";
 const props = defineProps({
   countries: Array,
+  markers: Array,
   observation: Object,
   points: Array,
+  flights: Array,
+  flight: String,
+  aviation: Boolean,
+  received: Number,
   tracks: Array,
   imagery: Object,
   command: Object,
@@ -12,6 +20,7 @@ const props = defineProps({
 const emit = defineEmits([
   "country",
   "event",
+  "flight",
   "site",
   "camera",
   "pause",
@@ -20,7 +29,10 @@ const emit = defineEmits([
 ]);
 const el = ref(),
   problem = ref("");
-let globe,
+const ready = shallowRef(null);
+let sky,
+  epicenters,
+  globe,
   resize,
   timer,
   live = true;
@@ -87,6 +99,10 @@ watch(
     imagery();
   },
 );
+watch(
+  () => props.markers,
+  (data) => epicenters?.update(data),
+);
 watch(() => props.points, paint);
 watch(() => props.tracks, paint);
 watch(() => props.observation.country, highlight);
@@ -118,8 +134,12 @@ onMounted(() => {
       .polygonSideColor(() => "transparent")
       .polygonStrokeColor(() => "rgba(211,218,240,.25)")
       .polygonLabel((f) => textLabel(f.properties.name))
-      .onPolygonClick((f, e, p) => emit("country", f, p))
-      .onGlobeClick((p) => emit("site", p))
+      .onPolygonClick((f, e, p) => {
+        if (!e.auraMarker) emit("country", f, p);
+      })
+      .onGlobeClick((p, e) => {
+        if (!e.auraMarker) emit("site", p);
+      })
       .pointLat((d) => d.coordinates[1])
       .pointLng((d) => d.coordinates[0])
       .pointRadius((d) => d.radius)
@@ -127,7 +147,8 @@ onMounted(() => {
       .pointColor((d) => d.color)
       .pointsTransitionDuration(0)
       .pointLabel((d) => textLabel(d.label))
-      .onPointClick((d) => {
+      .onPointClick((d, e) => {
+        if (e.auraMarker) return;
         if (d.kind === "cluster") emit("cluster", d);
         if (d.kind === "quake") emit("event", d.id);
       })
@@ -150,6 +171,12 @@ onMounted(() => {
     resize.observe(el.value);
     const { lat, lng, altitude } = props.observation;
     go({ lat, lng, altitude }, 0);
+    sky = addCelestialSky(globe.scene());
+    epicenters = addEarthquakeMarkers(globe, el.value, (id) =>
+      emit("event", id),
+    );
+    epicenters.update(props.markers);
+    ready.value = globe;
     highlight();
     paint();
     imagery();
@@ -161,6 +188,8 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   live = false;
+  sky?.();
+  epicenters?.dispose();
   resize?.disconnect();
   clearTimeout(timer);
   if (globe) {
@@ -177,7 +206,15 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div>
-    <div ref="el" class="globe"></div>
+    <div ref="el" class="globe" :data-epicenters="markers?.length || 0"></div>
+    <AircraftOverlay
+      v-if="aviation && ready"
+      :globe="ready"
+      :flights="flights"
+      :selected="flight"
+      :received="received"
+      @select="(id) => $emit('flight', id)"
+    />
     <p v-if="problem" class="notice">{{ problem }}</p>
   </div>
 </template>

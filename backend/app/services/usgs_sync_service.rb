@@ -1,12 +1,17 @@
 class UsgsSyncService
-  FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson"
+  FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson"
+  HOURLY = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson"
   CATALOG = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 
   def self.call
     state = ProviderSnapshot.create_or_find_by!(key: "usgs")
-    body = Observatory.demo? ? Rails.root.join("data/demo-earthquakes.json").read : ProviderHttp.read(FEED)
-    ingest(JSON.parse(body).fetch("features"))
-    state.update!(fetched_at: Time.current, error: nil)
+    state.with_lock do
+      last_full = state.payload&.fetch("full_month_at", nil)
+      need_month = last_full.nil? || Time.iso8601(last_full) < 1.day.ago || state.fetched_at.nil? || state.fetched_at < 50.minutes.ago
+      body = Observatory.demo? ? Rails.root.join("data/demo-earthquakes.json").read : ProviderHttp.read(need_month ? FEED : HOURLY)
+      ingest(JSON.parse(body).fetch("features"))
+      state.update!(payload: { full_month_at: need_month ? Time.current.iso8601 : last_full }, fetched_at: Time.current, error: nil)
+    end
   rescue StandardError => error
     state&.update!(error: error.class.name)
     raise
@@ -32,11 +37,12 @@ class UsgsSyncService
   def self.ingest(features)
     rows = features.filter_map do |feature|
       properties = feature.fetch("properties")
+      next if properties["type"].present? && properties["type"] != "earthquake"
       id = feature.fetch("id").to_s
       coords = feature.fetch("geometry").fetch("coordinates").map { |value| Float(value) }
       next unless id.present? && coords.size == 3 && coords.all?(&:finite?) && (-180..180).cover?(coords[0]) && (-90..90).cover?(coords[1])
-      magnitude = Float(properties.fetch("mag"))
-      next unless magnitude.finite?
+      magnitude = properties["mag"].nil? ? nil : Float(properties["mag"])
+      next if magnitude && !magnitude.finite?
       { external_id: id, place: properties["place"].presence || "Ubicación sin nombre", magnitude: magnitude,
         coordinates: coords, occurred_at: Time.at(Integer(properties.fetch("time")) / 1000.0),
         source_updated_at: Time.at(Integer(properties["updated"] || properties.fetch("time")) / 1000.0),

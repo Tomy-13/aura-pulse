@@ -107,6 +107,19 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "el mapa mensual contiene todos los epicentros incluso con magnitud desconocida" do
+    rows = 204.times.map { |i| feature("low#{i}", -70, -33, mag: 1.2) }
+    rows.first["properties"]["mag"] = nil
+    blast = feature("blast", -70, -33)
+    blast["properties"]["type"] = "quarry blast"
+    UsgsSyncService.ingest(rows + [blast])
+    result = query(view: "epicenters", min_mag: "all", limit: 2, from: (@now-30.days).iso8601, to: @now.iso8601)
+    assert_equal 204, result.dig("meta", "total")
+    assert_equal 2, result.dig("data", "events").length
+    assert_equal 204, result.dig("data", "epicenters").length
+    assert_includes result.dig("data", "epicenters"), ["low0", -70, -33, nil]
+  end
+
   test "proxy de predicción usa destino configurado y devuelve solo texto" do
     keys=%w[FLOWISE_URL FLOWISE_CHATFLOW_ID FLOWISE_API_KEY]
     previous=ENV.to_h.slice(*keys)

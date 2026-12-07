@@ -3,7 +3,7 @@ class Api::V1::EarthquakesController < ApplicationController
 
   # Acción original para tu panel de la App (se mantiene igual)
   def index
-    earthquakes = Earthquake.select(*LEGACY_FIELDS).order(occurred_at: :desc).limit(200)
+    earthquakes = Earthquake.select(*LEGACY_FIELDS).where("magnitude >= ?", 4.5).order(occurred_at: :desc).limit(200)
     render json: earthquakes
   end
 

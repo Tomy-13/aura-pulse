@@ -1,4 +1,5 @@
-import { HelioVector } from "astronomy-engine";
+import minor from "./smallBodies.json" with { type: "json" };
+import { AstroTime, HelioVector, MakeTime, Vector } from "astronomy-engine";
 // Radios medios en kilómetros, período sideral en días, color y radio de dibujo.
 export const bodies = {
   Sun: ["Sol", 695700, 0, "#ffca6d", 2.1],
@@ -12,7 +13,59 @@ export const bodies = {
   Uranus: ["Urano", 25362, 30688.5, "#9fdee3", 0.88],
   Neptune: ["Neptuno", 24622, 60182, "#739ae2", 0.86],
 };
+export const minorBodies = minor;
+for (const [id, b] of Object.entries(minor)) {
+  bodies[id] = [
+    b.name,
+    b.diameterKm / 2,
+    b.period,
+    b.kind === "Cometa" ? "#8acecc" : "#af9e91",
+    b.kind === "Cometa" ? 0.32 : 0.4,
+  ];
+}
+const rad = Math.PI / 180;
+export function modeledPerihelion(id, date) {
+  const b = minor[id],
+    jd = 2451545 + MakeTime(date).tt;
+  const reference = b.epochJD - b.mean / b.motion;
+  const closest =
+    reference + Math.round((jd - reference) / b.period) * b.period;
+  return AstroTime.FromTerrestrialTime(closest - 2451545).date;
+}
+export function smallEcliptic(id, date) {
+  const b = minor[id],
+    elapsed = 2451545 + MakeTime(date).tt - b.epochJD;
+  const M = ((b.mean + b.motion * elapsed) % 360) * rad;
+  let E = b.e > 0.8 ? (M < 0 ? -Math.PI : Math.PI) : M;
+  for (let i = 0; i < 30; i++) {
+    const delta = (E - b.e * Math.sin(E) - M) / (1 - b.e * Math.cos(E));
+    E -= delta;
+    if (Math.abs(delta) < 1e-13) break;
+  }
+  const x = b.a * (Math.cos(E) - b.e),
+    y = b.a * Math.sqrt(1 - b.e * b.e) * Math.sin(E);
+  const w = b.peri * rad,
+    o = b.node * rad,
+    inc = b.i * rad;
+  const u = x * Math.cos(w) - y * Math.sin(w),
+    v = x * Math.sin(w) + y * Math.cos(w);
+  return [
+    Math.cos(o) * u - Math.sin(o) * Math.cos(inc) * v,
+    Math.sin(o) * u + Math.cos(o) * Math.cos(inc) * v,
+    Math.sin(inc) * v,
+  ];
+}
 export function physical(body, date) {
+  if (minor[body]) {
+    const [x, y, z] = smallEcliptic(body, date),
+      tilt = 23.4392911 * rad;
+    return new Vector(
+      x,
+      y * Math.cos(tilt) - z * Math.sin(tilt),
+      y * Math.sin(tilt) + z * Math.cos(tilt),
+      MakeTime(date),
+    );
+  }
   return HelioVector(body, date);
 }
 function plane({ x, y, z }) {

@@ -10,23 +10,25 @@ import {
 import { api, latestRequest } from "../services/api.js";
 const props = defineProps({
   obs: Object,
-  bbox: String,
+  fleet: Array,
+  flight: String,
+  aviationMeta: Object,
+  aviationError: String,
   demo: Boolean,
   reference: Date,
   imageryFailed: Number,
 });
-const emit = defineEmits(["render", "site", "date"]);
+const emit = defineEmits(["render", "site", "date", "flight", "focusFlight"]);
 const active = (k) => props.obs.layers.includes(k);
 const responses = {},
   errors = {},
   requests = {};
-for (const k of ["weather", "imagery", "iss", "aircraft"]) {
+for (const k of ["weather", "imagery", "iss"]) {
   responses[k] = shallowRef(null);
   errors[k] = ref("");
   requests[k] = latestRequest();
 }
 const weather = responses.weather,
-  aircraft = responses.aircraft,
   iss = responses.iss,
   imagery = responses.imagery;
 const lat = ref(props.obs.siteLat),
@@ -96,15 +98,6 @@ watch(
   () => load("iss", {}),
   { immediate: true },
 );
-const aircraftArgs = () => ({
-  bbox: props.bbox,
-  at: displayTime().toISOString(),
-});
-watch(
-  () => [active("aircraft"), props.bbox],
-  () => load("aircraft", aircraftArgs()),
-  { immediate: true },
-);
 watch(iss, async (v) => {
   record.value = null;
   track.value = [];
@@ -133,14 +126,7 @@ watch([record, () => props.obs.siteLat, () => props.obs.siteLng], () => {
   calculateTrack();
 });
 const frame = computed(() => {
-  const points = (aircraft.value?.data || []).map((p) => ({
-    ...p,
-    kind: "aircraft",
-    label: p.id + " · Simulación",
-    color: "#85dbce",
-    radius: 0.32,
-    altitude: p.altitude_m / 6371000 + 0.006,
-  }));
+  const points = [];
   if (record.value) {
     const p = orbit.value.orbitPosition(record.value, displayTime());
     if (p)
@@ -169,39 +155,12 @@ const status = (k) =>
     unavailable: "Indisponible",
   }[responses[k].value?.meta.status] ||
   "Cargando…";
-const chat = ref(false),
-  question = ref(""),
-  answer = ref(""),
-  sending = ref(false),
-  chatError = ref("");
-const abort = new AbortController();
-async function send() {
-  sending.value = true;
-  chatError.value = "";
-  try {
-    const r = await api("chat", {}, abort.signal, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question.value }),
-    });
-    answer.value = r.data.answer;
-  } catch (e) {
-    chatError.value = e.message;
-  } finally {
-    sending.value = false;
-  }
-}
 let tick;
 onMounted(() => {
-  api("chat", {}, abort.signal)
-    .then((r) => (chat.value = r.enabled))
-    .catch(() => {});
   let ticks = 0;
   tick = setInterval(() => {
     clock.value = Date.now();
     ticks++;
-    if (ticks % 10 === 0 && active("aircraft"))
-      load("aircraft", aircraftArgs(), false);
     if (ticks % 120 === 0) {
       calculateTrack();
       calculatePass();
@@ -219,7 +178,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   clearInterval(tick);
-  abort.abort();
   Object.values(requests).forEach((r) => r.cancel());
 });
 </script>
@@ -253,7 +211,11 @@ onBeforeUnmount(() => {
     </form>
     <section v-if="active('weather')">
       <h2>Pronóstico</h2>
-      <small>Open-Meteo · {{ status("weather") }}</small
+      <small
+        ><a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener"
+          >Open-Meteo</a
+        >
+        · {{ status("weather") }}</small
       ><template v-if="weather?.data"
         ><small
           >{{ weather.data.lat }}°, {{ weather.data.lng }}° · hora local</small
@@ -294,7 +256,15 @@ onBeforeUnmount(() => {
           type="date"
           :value="date"
           @change="$emit('date', $event.target.value)" /></label
-      ><small>NASA GIBS · MODIS Terra · {{ status("imagery") }}</small>
+      ><small
+        ><a
+          href="https://nasa-gibs.github.io/gibs-api-docs/"
+          target="_blank"
+          rel="noopener"
+          >NASA GIBS</a
+        >
+        · MODIS Terra · {{ status("imagery") }}</small
+      >
       <p v-if="failedImage">Teselas indisponibles. Mostrando mapa base.</p>
       <p v-else-if="imagery?.data">Captura {{ imagery.data.served_date }}</p>
       <small v-if="imagery?.meta.fetched_at"
@@ -303,7 +273,14 @@ onBeforeUnmount(() => {
     </section>
     <section v-if="active('iss')">
       <h2>Estación Espacial Internacional</h2>
-      <small>CelesTrak · posición estimada · {{ status("iss") }}</small
+      <small
+        ><a
+          href="https://celestrak.org/NORAD/elements/"
+          target="_blank"
+          rel="noopener"
+          >CelesTrak</a
+        >
+        · posición estimada · {{ status("iss") }}</small
       ><template v-if="iss?.data"
         ><p>
           {{ pass?.ongoing ? "Paso en curso" : "Próximo paso a 10°" }} ·
@@ -315,26 +292,32 @@ onBeforeUnmount(() => {
     </section>
     <section v-if="active('aircraft')">
       <h2>Aviones · Simulación</h2>
-      <small
-        >Aura Pulse · {{ status("aircraft") }} ·
-        {{ aircraft?.data?.length ?? 0 }} en la vista</small
-      ><small v-if="aircraft"
-        >Hora simulada {{ local(aircraft.meta.simulated_at) }}</small
-      >
-      <p v-for="a in aircraft?.data?.slice(0, 4)" :key="a.id">
-        {{ a.id }} · {{ a.heading_deg.toFixed(0) }}° · {{ a.altitude_m }} m
-      </p>
+      <p v-if="aviationError" role="status">{{ aviationError }}</p>
+      <template v-if="aviationMeta">
+        <small
+          >{{ fleet.length }} vuelos en la región ·
+          {{ local(aviationMeta.simulated_at) }} · hora local</small
+        >
+        <label v-if="fleet.length"
+          >Seleccionar vuelo<select
+            :value="flight"
+            @change="$emit('flight', $event.target.value)"
+          >
+            <option value="">Elegir avión</option>
+            <option v-for="f in fleet" :key="f.id" :value="f.id">
+              {{ f.id }} · {{ f.heading_deg.toFixed(0) }}° ·
+              {{ f.altitude_m }} m
+            </option>
+          </select></label
+        >
+        <small class="trail-key">Estela de hasta 45 minutos simulados</small>
+        <button
+          v-if="fleet.some((f) => f.id === flight)"
+          @click="$emit('focusFlight')"
+        >
+          Enfocar vuelo
+        </button> </template
+      ><small v-else-if="!aviationError">Cargando vuelos…</small>
     </section>
-    <form v-if="chat" @submit.prevent="send">
-      <label
-        >Consulta al observatorio<textarea
-          v-model="question"
-          maxlength="2000"
-          required
-        /></label
-      ><button :disabled="sending">Enviar</button>
-      <p>{{ answer || chatError }}</p>
-    </form>
-    <small v-else>Chat deshabilitado</small>
   </div>
 </template>

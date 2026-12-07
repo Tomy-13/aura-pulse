@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { AstroTime } from 'astronomy-engine'
-import {physical,visual,trajectory,bodies} from '../src/services/solar.js'
+import {flightTrail,positionAt} from '../src/services/aircraft.js'
+import {smallEcliptic,minorBodies,modeledPerihelion,physical,visual,trajectory,bodies} from '../src/services/solar.js'
 import {recordFor,orbitPosition,orbitTrack,nextPass} from '../src/services/orbit.js'
 import {readObservation,encodeObservation,countryCamera,viewportBox} from '../src/services/observation.js'
 import {latestRequest} from '../src/services/api.js'
@@ -35,4 +36,29 @@ test('EEI estimada y paso geométrico dentro de la ventana',()=>{
   assert.ok(p.km>300&&p.km<500);assert.ok(orbitTrack(record,date).length>=40)
   const pass=nextPass(record,date,-33.45,-70.66)
   assert.ok(Date.parse(pass.time)>=+date&&Date.parse(pass.time)<=+date+48*3600000)
+})
+
+test('vectores eclípticos de cuatro cuerpos menores frente a JPL Horizons en su época',()=>{
+  const vectors=JSON.parse(fs.readFileSync(new URL('./fixtures/jpl-small-bodies.json',import.meta.url)))
+  const time=AstroTime.FromTerrestrialTime(2461381.5 - 2451545)
+  for(const [id,v] of Object.entries(vectors)){
+    const point=smallEcliptic(id,time)
+    assert.ok(Math.hypot(...point.map((n,i)=>n-v[i]))<1e-8,id)
+  }
+})
+test('estela cronológica con interpolación a través del antimeridiano',()=>{
+  const previous={time:1000,coordinates:[179,0]},latest={time:11000,coordinates:[-179,2]}
+  const trail=flightTrail([latest,previous,latest],latest.time)
+  assert.equal(trail.length,2)
+  assert.deepEqual(positionAt({trail},6000),[-180,1])
+})
+
+test('el acceso al perihelio enfoca la distancia mínima de la órbita del modelo',()=>{
+  const date=new Date('2026-12-07T12:00:00Z')
+  for(const id of ['Halley','Churyumov']){
+    const closest=modeledPerihelion(id,date)
+    const body=minorBodies[id]
+    assert.ok(Math.abs(+date-closest)<=body.period*86400000/2)
+    assert.ok(Math.abs(physical(id,closest).Length()-body.a*(1-body.e))<1e-7)
+  }
 })

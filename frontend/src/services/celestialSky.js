@@ -17,7 +17,8 @@ export function addCelestialSky(scene) {
     vertexShader: `varying vec2 st; void main(){st=uv;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}`,
     fragmentShader: `uniform sampler2D sky;varying vec2 st;void main(){
       vec3 stars=texture2D(sky,st).rgb;
-      gl_FragColor=vec4(vec3(.042,.027,.067)+stars*vec3(.81,.73,.92),1.);
+      gl_FragColor=sRGBTransferEOTF(vec4(vec3(.042,.027,.067)+stars*vec3(.81,.73,.92),1.));
+      #include <colorspace_fragment>
     }`,
   });
   const dome = new Mesh(new SphereGeometry(1, 64, 32), material);

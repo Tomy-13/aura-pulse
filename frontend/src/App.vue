@@ -28,7 +28,6 @@ import {
 import AuraTitle from "./components/AuraTitle.vue";
 import AuraFooter from "./components/AuraFooter.vue";
 import AuraAssistant from "./components/AuraAssistant.vue";
-import StarfieldBackground from "./components/StarfieldBackground.vue";
 import { useAircraft } from "./services/aircraft.js";
 import ControlPanel from "./components/ControlPanel.vue";
 import { api, latestRequest } from "./services/api.js";
@@ -312,7 +311,6 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <main class="observatory">
-    <StarfieldBackground />
     <header>
       <AuraTitle :solar="obs.scene === 'solar'" />
       <nav aria-label="Escena">
@@ -430,6 +428,7 @@ onBeforeUnmount(() => {
             :tracks="mapTracks"
             :imagery="extras.imagery"
             :command="command"
+            :time="catalogReady ? now : null"
             @country="selectCountry"
             @ocean="globalView"
             @event="selectEvent"

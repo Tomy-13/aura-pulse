@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { addCelestialSky } from "../services/celestialSky.js";
+import { bleedCanvas, centerOnStage } from "../services/bleed.js";
 import {
   bodies,
   minorBodies,
@@ -339,14 +340,11 @@ onMounted(() => {
         scene.add(path);
       }
     }
-    resize = new ResizeObserver(() => {
-      const w = stage.value.clientWidth,
-        h = stage.value.clientHeight;
-      renderer.setSize(w, h);
-      camera.aspect = w / Math.max(h, 1);
-      camera.updateProjectionMatrix();
+    resize = bleedCanvas(stage.value, (view) => {
+      renderer.setSize(view.width, view.height);
+      camera.aspect = view.width / Math.max(view.height, 1);
+      centerOnStage(camera, 52, view);
     });
-    resize.observe(stage.value);
     positions();
     redrawPaths();
     reset();
@@ -362,7 +360,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   emit("date", epoch.value.toISOString());
   cancelAnimationFrame(raf);
-  resize?.disconnect();
+  resize?.();
   controls?.dispose();
   renderer?.domElement.removeEventListener("click", point);
   disposeSky?.();

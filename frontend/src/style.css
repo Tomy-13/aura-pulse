@@ -398,8 +398,28 @@ aside > section:last-child,
   flex: 1;
   position: relative;
   min-width: 0;
-  overflow: hidden;
 }
+/* El lienzo de cada escena se extiende detrás de cabecera y panel (bleedCanvas):
+   es el único fondo de la página. */
+.scene,
+.solar-canvas {
+  z-index: -1;
+}
+/* Las cajas del layout quedan por encima del lienzo: dejan pasar los punteros
+   salvo en el panel y los controles del escenario. */
+.earth-layout,
+.solar-layout,
+.stage {
+  pointer-events: none;
+}
+.earth-layout > aside,
+.solar-layout > aside,
+.stage > *,
+.scene,
+.solar-canvas {
+  pointer-events: auto;
+}
+.scene,
 .globe,
 .solar-canvas {
   position: absolute;

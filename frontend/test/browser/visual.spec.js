@@ -26,6 +26,25 @@ test("Chile seleccionado", async ({ page }) => {
   await expect(page).toHaveScreenshot("tierra-chile.png");
 });
 
+test("lado nocturno con luces de ciudades", async ({ page }) => {
+  // 12:00 UTC: Asia oriental ya está de noche y el terminador cruza el océano Índico.
+  await settle(page, "/?rotate=0&lat=25&lng=100&altitude=2.2&layers=");
+  await expect(page).toHaveScreenshot("tierra-noche.png");
+});
+
+test("hover eleva el país y muestra su nombre", async ({ page, isMobile }) => {
+  test.skip(isMobile, "sin hover en pantallas táctiles");
+  await settle(page, "/?rotate=0&layers=");
+  const box = await page.locator(".stage").boundingBox();
+  // Brasil, con la cámara por defecto (lat -30, lng -70) centrada en el escenario.
+  await page.mouse.move(
+    box.x + box.width / 2 + 63,
+    box.y + box.height / 2 - 101,
+  );
+  await expect(page.getByText("Brasil", { exact: true })).toBeVisible();
+  await expect(page).toHaveScreenshot("tierra-hover.png");
+});
+
 test("Sistema Solar", async ({ page }) => {
   await settle(
     page,

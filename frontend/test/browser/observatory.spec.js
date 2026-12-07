@@ -75,6 +75,28 @@ test("observación compartida desde Chile hasta el Sistema Solar", async ({
   ).toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);
 });
+test("un solo fondo: cada escena ocupa toda la vista detrás del panel", async ({
+  page,
+}) => {
+  const frame = () => page.locator(".observatory").boundingBox();
+  await page.goto("/?rotate=0&layers=");
+  await page.locator("#country-list option").first().waitFor({
+    state: "attached",
+  });
+  await expect(page.locator(".stars-canvas")).toHaveCount(0);
+  await expect(page.locator(".globe canvas")).toHaveCount(1);
+  await expect
+    .poll(() => page.locator(".globe canvas").boundingBox())
+    .toEqual(await frame());
+  await page
+    .getByRole("button", { name: "Sistema Solar", exact: true })
+    .click();
+  await expect(page.locator(".solar-canvas canvas")).toBeVisible();
+  await expect
+    .poll(() => page.locator(".solar-canvas canvas").boundingBox())
+    .toEqual(await frame());
+});
+
 test("Sudán no pinta el resto del globo y el clic en el océano vuelve a la vista global", async ({
   page,
 }) => {
@@ -87,12 +109,17 @@ test("Sudán no pinta el resto del globo y el clic en el océano vuelve a la vis
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(500);
   };
+  // El globo se centra en el escenario visible, no en el lienzo, que ocupa toda la vista.
+  const center = async () => {
+    const box = await page.locator(".stage").boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
   const ocean = async () => {
-    const box = await page.locator(".globe canvas").boundingBox();
+    const [x, y] = await center();
     const size = 24,
       clip = {
-        x: box.x + box.width / 2 - size / 2,
-        y: box.y + box.height / 2 - size / 2,
+        x: x - size / 2,
+        y: y - size / 2,
         width: size,
         height: size,
       };
@@ -122,7 +149,7 @@ test("Sudán no pinta el resto del globo y el clic en el océano vuelve a la vis
   const selected = await ocean();
   for (let k = 0; k < 3; k++)
     expect(Math.abs(selected[k] - plain[k])).toBeLessThan(8);
-  await page.locator(".globe canvas").click();
+  await page.mouse.click(...(await center()));
   await expect(
     page.getByRole("heading", { name: "Explorar la Tierra" }),
   ).toBeVisible();

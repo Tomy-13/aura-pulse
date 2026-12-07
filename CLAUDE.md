@@ -33,7 +33,19 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
 ### Frontend
 
 - `App.vue` orquesta escenas, capas y paneles. `observation.js` lee y escribe la URL (`readObservation`/`encodeObservation`) y contiene la geometría pura (cámara del país, `globeCountries`, cajas de vista).
-- `GlobeView.vue` encapsula globe.gl. `SolarView.vue` y el resto de componentes pesados se cargan con `defineAsyncComponent`.
+- `GlobeView.vue` encapsula globe.gl. Los añadidos a la escena son servicios con la forma `addX(globe) → { …, dispose }`:
+  - `celestialSky.js`: cielo estrellado.
+  - `earthquakeMarkers.js`: epicentros.
+  - `earthSurface.js`: Sol real con `sun.js`, luces nocturnas, especular y bloom.
+
+  `SolarView.vue` y el resto de componentes pesados se cargan con `defineAsyncComponent`.
+- Un solo fondo: el lienzo de cada escena (`.scene` en `GlobeView`, `.solar-canvas` en `SolarView`) se extiende con `bleedCanvas` (`services/bleed.js`) a toda la vista, con `z-index: -1`, detrás de la cabecera y del panel.
+  - La cámara se centra en el escenario visible: en el globo con `globeOffset` y en el Sistema Solar con `setViewOffset`. Además, `bleedFov` conserva el encuadre.
+  - Las cajas del layout tienen `pointer-events: none` para que los punteros lleguen al lienzo.
+  - En los tests, el centro del globo es el centro de `.stage`, no el del lienzo.
+- Color en WebGL: el globo renderiza con `UnrealBloomPass` y `OutputPass`, de modo que la escena se compone en espacio lineal.
+  - Los `ShaderMaterial` propios deben escribir color lineal y terminar con `#include <colorspace_fragment>`; `linearOutput()` de `earthSurface.js` lo aplica. Si no, se ven lavados.
+  - Las transparencias también se mezclan en lineal, así que sobre zonas oscuras usa opacidades muy bajas.
 - `api.js` expone `api(path, params, signal)` y `latestRequest()`, que descarta respuestas tardías.
 - La lógica pura va en `src/services/*.js` y se prueba en `test/domain.test.js`.
 

@@ -2,8 +2,13 @@
 import { onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { addCelestialSky } from "../services/celestialSky.js";
 import { addEarthquakeMarkers } from "../services/earthquakeMarkers.js";
+import { addEarthSurface } from "../services/earthSurface.js";
+import { bleedCanvas, bleedFov } from "../services/bleed.js";
+// Campo de visión por defecto de globe.gl, que define el encuadre de cada altitud.
+const GLOBE_FOV = 50;
 import AircraftOverlay from "./AircraftOverlay.vue";
 import Globe from "globe.gl";
+import { MeshBasicMaterial } from "three";
 const props = defineProps({
   countries: Array,
   markers: Array,
@@ -16,6 +21,7 @@ const props = defineProps({
   tracks: Array,
   imagery: Object,
   command: Object,
+  time: Date,
 });
 const emit = defineEmits([
   "country",
@@ -28,14 +34,19 @@ const emit = defineEmits([
   "imageryError",
 ]);
 const el = ref(),
+  host = ref(),
   problem = ref("");
 const ready = shallowRef(null);
 let sky,
   epicenters,
+  surface,
   globe,
   resize,
   timer,
+  hovered = null,
   live = true;
+const reducedMotion = () =>
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
 const textLabel = (value) => {
   const node = document.createElement("span");
   node.textContent = value;
@@ -45,12 +56,35 @@ function paint() {
   if (!globe) return;
   globe.pointsData(props.points).pathsData(props.tracks);
 }
+// Tapas sin iluminación: con el Sol real, un material Lambert lavaría el color del país.
+// La mezcla ocurre en espacio lineal (antes de OutputPass): sobre tierra oscura, un alfa
+// de 0,02 ya aclara unos 15 niveles sRGB, por eso las opacidades son tan bajas.
+const veil = (color, opacity) =>
+  new MeshBasicMaterial({
+    color,
+    opacity,
+    transparent: true,
+    depthWrite: false,
+  });
+const caps = {
+  none: veil(0x000000, 0),
+  hover: veil(0xffffff, 0.006),
+  selected: veil(0xffe6c0, 0.025),
+  side: veil(0xffe6c0, 0.01),
+};
+// Todos los países muestran solo su borde. El país en hover o seleccionado eleva su tapa.
 function highlight() {
-  globe?.polygonCapColor((f) =>
-    f.id === props.observation.country
-      ? "rgba(191,141,255,.40)"
-      : "rgba(130,128,185,.025)",
-  );
+  const selected = (f) => f.id === props.observation.country;
+  const lifted = (f) => f === hovered || selected(f);
+  globe
+    ?.polygonAltitude((f) => (lifted(f) ? 0.01 : 0.001))
+    .polygonCapMaterial((f) =>
+      selected(f) ? caps.selected : f === hovered ? caps.hover : caps.none,
+    )
+    .polygonSideMaterial((f) => (lifted(f) ? caps.side : caps.none))
+    .polygonStrokeColor((f) =>
+      lifted(f) ? "rgba(255,244,222,.92)" : "rgba(222,234,255,.5)",
+    );
 }
 function cameraEnd() {
   clearTimeout(timer);
@@ -63,10 +97,7 @@ function pause() {
   emit("pause");
 }
 function go(camera, ms = 650) {
-  globe?.pointOfView(
-    camera,
-    matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms,
-  );
+  globe?.pointOfView(camera, reducedMotion() ? 0 : ms);
 }
 let imageGeneration = 0;
 async function loadImagery() {
@@ -107,6 +138,10 @@ watch(() => props.points, paint);
 watch(() => props.tracks, paint);
 watch(() => props.observation.country, highlight);
 watch(
+  () => props.time,
+  (t) => t && surface?.setTime(t),
+);
+watch(
   () => props.countries,
   (v) => globe?.polygonsData(v),
 );
@@ -127,13 +162,15 @@ onMounted(() => {
     globe = new Globe(el.value, { animateIn: false })
       .backgroundColor("rgba(0,0,0,0)")
       .globeImageUrl("/maps/earth.jpg")
-      .atmosphereColor("#9982e8")
-      .atmosphereAltitude(0.135)
+      .atmosphereColor("#7fb2ff")
+      .atmosphereAltitude(0.12)
       .polygonsData(props.countries)
-      .polygonAltitude(0.001)
-      .polygonSideColor(() => "transparent")
-      .polygonStrokeColor(() => "rgba(211,218,240,.25)")
+      .polygonsTransitionDuration(reducedMotion() ? 0 : 320)
       .polygonLabel((f) => textLabel(f.properties.name))
+      .onPolygonHover((f) => {
+        hovered = f;
+        highlight();
+      })
       .onPolygonClick((f, e, p) => {
         if (!e.auraMarker) emit("country", f, p);
       })
@@ -143,7 +180,7 @@ onMounted(() => {
       .pointLat((d) => d.coordinates[1])
       .pointLng((d) => d.coordinates[0])
       .pointRadius((d) => d.radius)
-      .pointAltitude((d) => d.altitude || 0.008)
+      .pointAltitude((d) => d.altitude || 0.012)
       .pointColor((d) => d.color)
       .pointsTransitionDuration(0)
       .pointLabel((d) => textLabel(d.label))
@@ -164,13 +201,20 @@ onMounted(() => {
     globe.controls().addEventListener("start", pause);
     globe.controls().addEventListener("end", cameraEnd);
     globe.onZoom(cameraEnd);
-    resize = new ResizeObserver(() => {
-      if (globe)
-        globe.width(el.value.clientWidth).height(el.value.clientHeight);
+    resize = bleedCanvas(host.value, (view) => {
+      if (!globe) return;
+      globe
+        .width(view.width)
+        .height(view.height)
+        .globeOffset([view.dx, view.dy]);
+      const camera = globe.camera();
+      camera.fov = bleedFov(GLOBE_FOV, view);
+      camera.updateProjectionMatrix();
     });
-    resize.observe(el.value);
     const { lat, lng, altitude } = props.observation;
     go({ lat, lng, altitude }, 0);
+    surface = addEarthSurface(globe);
+    if (props.time) surface.setTime(props.time);
     sky = addCelestialSky(globe.scene());
     epicenters = addEarthquakeMarkers(globe, el.value, (id) =>
       emit("event", id),
@@ -190,7 +234,9 @@ onBeforeUnmount(() => {
   live = false;
   sky?.();
   epicenters?.dispose();
-  resize?.disconnect();
+  surface?.dispose();
+  for (const material of Object.values(caps)) material.dispose();
+  resize?.();
   clearTimeout(timer);
   if (globe) {
     globe.controls().removeEventListener("start", pause);
@@ -206,15 +252,17 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div>
-    <div ref="el" class="globe" :data-epicenters="markers?.length || 0"></div>
-    <AircraftOverlay
-      v-if="aviation && ready"
-      :globe="ready"
-      :flights="flights"
-      :selected="flight"
-      :received="received"
-      @select="(id) => $emit('flight', id)"
-    />
+    <div ref="host" class="scene">
+      <div ref="el" class="globe" :data-epicenters="markers?.length || 0"></div>
+      <AircraftOverlay
+        v-if="aviation && ready"
+        :globe="ready"
+        :flights="flights"
+        :selected="flight"
+        :received="received"
+        @select="(id) => $emit('flight', id)"
+      />
+    </div>
     <p v-if="problem" class="notice">{{ problem }}</p>
   </div>
 </template>

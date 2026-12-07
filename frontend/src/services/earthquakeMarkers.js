@@ -13,7 +13,9 @@ export function addEarthquakeMarkers(globe, element, select) {
     transparent: true,
     depthWrite: false,
     vertexShader: `attribute float markerSize;uniform float pixelRatio;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=markerSize*pixelRatio;}`,
-    fragmentShader: `void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(vec3(1.,.12,.19),vec3(1.,.52,.46),1.-smoothstep(0.,.45,r));gl_FragColor=vec4(c,1.-smoothstep(.65,1.,r));}`,
+    fragmentShader: `void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(vec3(1.,.12,.19),vec3(1.,.52,.46),1.-smoothstep(0.,.45,r));gl_FragColor=sRGBTransferEOTF(vec4(c,1.-smoothstep(.65,1.,r)));
+      #include <colorspace_fragment>
+    }`,
   });
   const geometry = new BufferGeometry(),
     cloud = new Points(geometry, material);
@@ -28,7 +30,7 @@ export function addEarthquakeMarkers(globe, element, select) {
     const coords = new Float32Array(rows.length * 3),
       sizes = new Float32Array(rows.length);
     rows.forEach(([, lng, lat, mag], i) => {
-      const p = globe.getCoords(lat, lng, 0.006);
+      const p = globe.getCoords(lat, lng, 0.012);
       coords.set([p.x, p.y, p.z], i * 3);
       sizes[i] = Math.max(3.6, Math.min(11, 4.1 + (mag ?? 0) * 0.83));
     });

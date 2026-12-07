@@ -7,6 +7,7 @@ export default defineConfig({
     // Las referencias se generan y comparan en la imagen Docker de Playwright (npm run test:e2e:docker).
     toHaveScreenshot: {
       maxDiffPixelRatio: 0.01,
+      threshold: 0.05,
       animations: "disabled",
       timeout: 30000,
     },

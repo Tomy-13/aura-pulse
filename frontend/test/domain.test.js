@@ -26,6 +26,27 @@ import {
   viewportBox,
 } from "../src/services/observation.js";
 import { latestRequest } from "../src/services/api.js";
+import { subsolarPoint } from "../src/services/sun.js";
+
+test("punto subsolar en equinoccio, solsticio y el instante demo", () => {
+  const near = (actual, expected, tolerance) =>
+    assert.ok(
+      Math.abs(actual - expected) < tolerance,
+      `${actual} ≉ ${expected}`,
+    );
+  // Equinoccio de marzo de 2026, 14:46 UTC: el Sol cruza el ecuador.
+  near(subsolarPoint(new Date("2026-03-20T14:46:00Z")).lat, 0, 0.02);
+  // Solsticio de diciembre de 2026, 20:50 UTC: declinación mínima.
+  near(subsolarPoint(new Date("2026-12-21T20:50:00Z")).lat, -23.44, 0.01);
+  // Instante demo: ecuación del tiempo ≈ +8,6 min, el Sol cruza Greenwich a las 11:51 UTC.
+  const demo = subsolarPoint(new Date("2026-12-07T12:00:00Z"));
+  near(demo.lat, -22.64, 0.05);
+  near(demo.lng, -2.15, 0.1);
+  // La longitud queda en [-180, 180).
+  const lng = subsolarPoint(new Date("2026-12-07T00:00:00Z")).lng;
+  assert.ok(lng >= -180 && lng < 180);
+  near(Math.abs(lng), 177.8, 0.2);
+});
 test("Horizons J2000, centro Sol, EQJ, AU. Tolerancia 0.0001 UA", () => {
   const ref = JSON.parse(
     fs.readFileSync(new URL("./fixtures/jpl-j2000.json", import.meta.url)),

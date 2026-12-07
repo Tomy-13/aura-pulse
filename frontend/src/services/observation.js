@@ -39,6 +39,8 @@ export function readObservation(search) {
     siteLng: num("siteLng", -70.66, -180, 180),
     body: p.get("body") || "Earth",
     solarDate: date("solarDate") || new Date().toISOString(),
+    // Escala del Sistema Solar: real por defecto, didáctica como alternativa.
+    scale: p.get("scale") === "didactic" ? "didactic" : "real",
   };
 }
 export function encodeObservation(s) {

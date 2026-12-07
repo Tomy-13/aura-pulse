@@ -6,18 +6,25 @@ import { addCelestialSky } from "../services/celestialSky.js";
 import { bleedCanvas, centerOnStage } from "../services/bleed.js";
 import { createCometTail } from "../services/cometTail.js";
 import { smallBodyGeometry } from "../services/smallBodyShape.js";
+import { createBeacons } from "../services/bodyBeacons.js";
 import {
   bodies,
+  bodyRadius,
   equatorialToRender,
   minorBodies,
   modeledPerihelion,
   physical,
+  place,
+  scales,
   trajectory,
-  visual,
 } from "../services/solar.js";
-const props = defineProps({ body: String, date: String }),
-  emit = defineEmits(["body", "date"]);
+const props = defineProps({ body: String, date: String, scale: String }),
+  emit = defineEmits(["body", "date", "scale"]);
 const selected = ref(Object.hasOwn(bodies, props.body) ? props.body : "Earth");
+// Escala real (tamaños y distancias físicas, en UA) o didáctica (aumentada y comprimida).
+const mode = ref(scales.includes(props.scale) ? props.scale : "real");
+// Unidad de la cola de cometa por escala: en la real, el filamento de iones mide ~0,37 UA.
+const tailUnit = { real: 0.06, didactic: 1 };
 const epoch = ref(new Date(props.date)),
   running = ref(false),
   speed = ref(1),
@@ -48,6 +55,9 @@ let scene,
   focused = false,
   last = 0,
   accrued = 0,
+  viewHeight = 1,
+  beacons,
+  bodyState,
   sky;
 const textures = [];
 function loadMap(url) {
@@ -56,9 +66,11 @@ function loadMap(url) {
   textures.push(texture);
   return texture;
 }
+// Anillos en radios de Saturno (del borde interior del anillo C al exterior del A); el
+// planeta es una esfera unitaria escalada, así que los anillos escalan con él.
 function saturnRings() {
-  const inner = 1.32,
-    outer = 2.57,
+  const inner = 1.24,
+    outer = 2.27,
     geometry = new THREE.RingGeometry(inner, outer, 160, 8);
   const pos = geometry.attributes.position,
     uv = geometry.attributes.uv;
@@ -85,8 +97,8 @@ const before = new THREE.Vector3(),
   after = new THREE.Vector3();
 // Dirección del movimiento orbital en el espacio del render, por diferencia de ±1 día.
 function velocity(id, date) {
-  before.fromArray(visual(id, new Date(+date - 86400000)));
-  after.fromArray(visual(id, new Date(+date + 86400000)));
+  before.fromArray(place(id, new Date(+date - 86400000), mode.value));
+  after.fromArray(place(id, new Date(+date + 86400000), mode.value));
   return after.sub(before);
 }
 // Rotación propia de los cuerpos menores (horas), para que el relieve se mueva con el reloj.
@@ -120,7 +132,8 @@ function sunHalo() {
       blending: THREE.AdditiveBlending,
     }),
   );
-  s.scale.set(12, 12, 1);
+  // El Sol es una esfera unitaria escalada: el halo mide 5,7 radios solares de ancho.
+  s.scale.set(5.7, 5.7, 1);
   return s;
 }
 const target = new THREE.Vector3(),
@@ -128,8 +141,34 @@ const target = new THREE.Vector3(),
 function reset() {
   focused = false;
   controls?.target.set(0, 0, 0);
-  camera?.position.set(0, 54, 67);
+  // En la escala real, a ~72 UA se ve hasta la órbita de Neptuno.
+  if (mode.value === "real") camera?.position.set(0, 45, 56);
+  else camera?.position.set(0, 54, 67);
+  limits();
   controls?.update();
+}
+// Distancias de zoom según la escala y el cuerpo enfocado. El zoom es multiplicativo, así
+// que recorre de un núcleo de cometa de pocos km al sistema completo.
+function limits() {
+  if (!controls) return;
+  const r = bodyRadius(focused ? selected.value : "Sun", mode.value);
+  controls.minDistance = r * 1.3;
+  controls.maxDistance = mode.value === "real" ? 400 : 180;
+  controls.zoomSpeed = mode.value === "real" ? 2.2 : 1;
+}
+function setScale(next) {
+  if (next === mode.value || !scales.includes(next)) return;
+  mode.value = next;
+  emit("scale", next);
+  rescale();
+  positions();
+  redrawPaths();
+  if (focused) focus(true);
+  else reset();
+}
+function rescale() {
+  for (const [id, mesh] of meshes)
+    mesh.scale.setScalar(bodyRadius(id, mode.value));
 }
 function choose(id) {
   if (!bodies[id]) return;
@@ -142,19 +181,18 @@ function focus(jump = false) {
   if (!focused || !controls) return;
   target.copy(meshes.get(selected.value).position);
   if (jump) {
+    const r = bodyRadius(selected.value, mode.value),
+      span = r * (selected.value === "Saturn" ? 7.4 : 4.9);
+    // En la escala didáctica se conserva una distancia mínima para ver el entorno.
+    const distance = mode.value === "real" ? span : Math.max(2.2, span);
     camera.position
       .copy(target)
       .add(
         new THREE.Vector3(2.8, 3.6, 6.4)
           .normalize()
-          .multiplyScalar(
-            Math.max(
-              2.2,
-              bodies[selected.value][4] *
-                (selected.value === "Saturn" ? 7.4 : 4.9),
-            ) / Math.min(1, camera.aspect),
-          ),
+          .multiplyScalar(distance / Math.min(1, camera.aspect)),
       );
+    limits();
   } else {
     delta.subVectors(target, controls.target);
     camera.position.add(delta);
@@ -162,7 +200,8 @@ function focus(jump = false) {
   controls.target.copy(target);
 }
 function positions() {
-  for (const [id, m] of meshes) m.position.fromArray(visual(id, epoch.value));
+  for (const [id, m] of meshes)
+    m.position.fromArray(place(id, epoch.value, mode.value));
   for (const [id, hours] of Object.entries(spin))
     meshes.get(id).rotation.y =
       ((+epoch.value / 3600000 / hours) % 1) * 2 * Math.PI;
@@ -171,6 +210,7 @@ function positions() {
       nucleus: meshes.get(id).position,
       velocity: velocity(id, epoch.value),
       strength: Math.max(0, 1 - physical(id, epoch.value).Length() / 3),
+      unit: tailUnit[mode.value],
     });
   if (paths.has("Moon"))
     paths.get("Moon").position.copy(meshes.get("Earth").position);
@@ -180,7 +220,9 @@ function redrawPaths() {
   for (const [id, path] of paths) {
     path.geometry.dispose();
     path.geometry = new THREE.BufferGeometry().setFromPoints(
-      trajectory(id, epoch.value).map((v) => new THREE.Vector3(...v)),
+      trajectory(id, epoch.value, mode.value).map(
+        (v) => new THREE.Vector3(...v),
+      ),
     );
   }
 }
@@ -208,7 +250,19 @@ function point(event) {
     camera,
   );
   const hit = ray.intersectObjects([...meshes.values()], false)[0];
-  if (hit) choose(hit.object.name);
+  if (hit) return choose(hit.object.name);
+  // A escala real casi todo mide menos de un píxel: se elige la baliza más cercana.
+  let best = null,
+    bestDistance = 12;
+  for (const [id, mesh] of meshes) {
+    const p = target.copy(mesh.position).project(camera);
+    if (p.z > 1) continue;
+    const x = ((p.x + 1) / 2) * bounds.width + bounds.left,
+      y = ((1 - p.y) / 2) * bounds.height + bounds.top,
+      d = Math.hypot(x - event.clientX, y - event.clientY);
+    if (d < bestDistance) [best, bestDistance] = [id, d];
+  }
+  if (best) choose(best);
 }
 function frame(time) {
   raf = requestAnimationFrame(frame);
@@ -225,6 +279,7 @@ function frame(time) {
   if (!reducedMotion())
     for (const tail of tails.values()) tail.setTime(time / 1000);
   controls.update();
+  beacons.update(bodyState, camera, viewHeight);
   renderer.render(scene, camera);
   const w = stage.value.clientWidth,
     h = stage.value.clientHeight;
@@ -272,8 +327,13 @@ onMounted(() => {
       pixelRatio: Math.min(devicePixelRatio, 1.75),
     });
     sky.setFrame(equatorialToRender);
-    camera = new THREE.PerspectiveCamera(52, 1, 0.05, 500);
-    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    // Búfer de profundidad logarítmico: la escala real va de núcleos de pocos km a 400 UA.
+    camera = new THREE.PerspectiveCamera(52, 1, 1e-9, 2e4);
+    renderer = new THREE.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      logarithmicDepthBuffer: true,
+    });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
     stage.value.prepend(renderer.domElement);
     controls = new OrbitControls(camera, renderer.domElement);
@@ -284,7 +344,7 @@ onMounted(() => {
     const sunLight = new THREE.PointLight(0xffefdb, 3.1, 0, 0);
     scene.add(sunLight);
     for (const id of names) {
-      const [, , , color, radius] = bodies[id];
+      const color = bodies[id][3];
       const isMinor = Boolean(minorBodies[id]);
       const map = isMinor
         ? null
@@ -303,9 +363,7 @@ onMounted(() => {
                 roughness: 1,
               });
       const mesh = new THREE.Mesh(
-        isMinor
-          ? smallBodyGeometry(id)
-          : new THREE.SphereGeometry(radius, 96, 64),
+        isMinor ? smallBodyGeometry(id) : new THREE.SphereGeometry(1, 96, 64),
         material,
       );
       mesh.name = id;
@@ -321,8 +379,8 @@ onMounted(() => {
         scene.add(tail.object);
         tails.set(id, tail);
       }
-      // La geometría tiene radio medio 1: la escala es el radio visual del cuerpo.
-      if (isMinor) mesh.scale.setScalar(radius);
+      // Todas las geometrías tienen radio (medio) 1: la escala es el radio según el modo.
+      mesh.scale.setScalar(bodyRadius(id, mode.value));
       if (id !== "Sun") {
         const path = new THREE.Line(
           new THREE.BufferGeometry(),
@@ -336,7 +394,28 @@ onMounted(() => {
         scene.add(path);
       }
     }
+    beacons = createBeacons(
+      names.map((id) => ({
+        id,
+        color: bodies[id][3],
+        size: id === "Sun" ? 10 : 5,
+      })),
+      renderer.getPixelRatio(),
+    );
+    scene.add(beacons.object);
+    bodyState = new Map(
+      names.map((id) => [
+        id,
+        {
+          position: meshes.get(id).position,
+          get radius() {
+            return bodyRadius(id, mode.value);
+          },
+        },
+      ]),
+    );
     resize = bleedCanvas(stage.value, (view) => {
+      viewHeight = view.height;
       renderer.setSize(view.width, view.height);
       camera.aspect = view.width / Math.max(view.height, 1);
       centerOnStage(camera, 52, view);
@@ -403,6 +482,17 @@ onBeforeUnmount(() => {
           </optgroup>
         </select></label
       >
+      <div class="scale-toggle" role="group" aria-label="Escala">
+        <button :aria-pressed="mode === 'real'" @click="setScale('real')">
+          Escala real
+        </button>
+        <button
+          :aria-pressed="mode === 'didactic'"
+          @click="setScale('didactic')"
+        >
+          Escala didáctica
+        </button>
+      </div>
       <section>
         <h2>{{ bodies[selected][0] }}</h2>
         <p>
@@ -474,8 +564,12 @@ onBeforeUnmount(() => {
       </section>
       <small
         >Posiciones de planetas y Luna calculadas con Astronomy Engine.
-        Distancias en unidades astronómicas. Radios y separación orbital a
-        escala visual.
+        Distancias en unidades astronómicas.
+        {{
+          mode === "real"
+            ? "Tamaños y distancias a escala real: acércate para ver cada cuerpo."
+            : "Radios y separación orbital a escala didáctica."
+        }}
         <a
           href="https://ssd.jpl.nasa.gov/horizons/"
           target="_blank"
@@ -517,6 +611,29 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.scale-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin: 12px 0 4px;
+  padding: 3px;
+  border: 1px solid #533856;
+  border-radius: 12px;
+  background: #140e1ecf;
+}
+.scale-toggle button {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 9px;
+  padding: 0.42rem 0.5rem;
+  font-size: 0.86rem;
+  color: #d8c6dd;
+}
+.scale-toggle button[aria-pressed="true"] {
+  background: #392035;
+  border-color: #825573;
+  color: #ffe0f0;
+}
 .body-label {
   position: absolute;
   left: 0;

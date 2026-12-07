@@ -68,11 +68,30 @@ test("asteroide con relieve: 4 Vesta", async ({ page }) => {
 test("cometa 67P con coma y colas cerca del perihelio", async ({ page }) => {
   await settle(
     page,
-    "/?scene=solar&body=Churyumov&solarDate=2028-03-20T00:00:00.000Z",
+    "/?scene=solar&scale=didactic&body=Churyumov&solarDate=2028-03-20T00:00:00.000Z",
     ".solar-canvas canvas",
   );
   await expect(
     page.getByRole("heading", { name: "67P/Churyumov-Gerasimenko" }),
   ).toBeVisible();
   await expect(page).toHaveScreenshot("cometa-67p.png");
+});
+
+test("Sistema Solar a escala didáctica", async ({ page }) => {
+  await settle(
+    page,
+    "/?scene=solar&scale=didactic&solarDate=2026-12-07T12:00:00.000Z",
+    ".solar-canvas canvas",
+  );
+  await expect(page).toHaveScreenshot("sistema-solar-didactico.png");
+});
+
+test("Júpiter a escala real", async ({ page }) => {
+  await settle(
+    page,
+    "/?scene=solar&body=Jupiter&solarDate=2026-12-07T12:00:00.000Z",
+    ".solar-canvas canvas",
+  );
+  await expect(page.getByRole("heading", { name: "Júpiter" })).toBeVisible();
+  await expect(page).toHaveScreenshot("jupiter-escala-real.png");
 });

@@ -491,6 +491,8 @@ onBeforeUnmount(() => {
       v-else
       :body="obs.body"
       :date="obs.solarDate"
+      :scale="obs.scale"
+      @scale="(s) => (obs.scale = s)"
       @body="(b) => (obs.body = b)"
       @date="(d) => (obs.solarDate = d)"
     />

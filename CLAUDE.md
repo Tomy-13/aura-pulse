@@ -43,6 +43,15 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
   - `earthSurface.js`: Sol real con `sun.js`, luces nocturnas, especular y bloom.
 
   `SolarView.vue` y el resto de componentes pesados se cargan con `defineAsyncComponent`.
+- Sistema Solar con dos escalas (`scale` en la URL):
+  - `real`: UA y radios físicos (`realPosition`, `bodyRadius`).
+  - `didactic`: `visual()`, con distancias logarítmicas y radios aumentados.
+
+  `place(id, fecha, escala)` despacha entre ambas.
+  - Las geometrías son unitarias y se escalan con `bodyRadius`.
+  - El renderer usa `logarithmicDepthBuffer`. Un `ShaderMaterial` con test de profundidad debe incluir los chunks `logdepthbuf_*` (ver `cometTail.js`).
+  - Los cuerpos de menos de unos píxeles se dibujan con `bodyBeacons.js`.
+  - Los cuerpos nuevos (p. ej. exoplanetas) deben dar su radio en km y su posición en UA.
 - Un solo fondo: el lienzo de cada escena (`.scene` en `GlobeView`, `.solar-canvas` en `SolarView`) se extiende con `bleedCanvas` (`services/bleed.js`) a toda la vista, con `z-index: -1`, detrás de la cabecera y del panel.
   - La cámara se centra en el escenario visible: en el globo con `globeOffset` y en el Sistema Solar con `setViewOffset`. Además, `bleedFov` conserva el encuadre.
   - Las cajas del layout tienen `pointer-events: none` para que los punteros lleguen al lienzo.

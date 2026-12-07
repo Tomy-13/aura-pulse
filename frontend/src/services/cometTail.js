@@ -68,6 +68,8 @@ export function tailParticles(seed = 67) {
 }
 
 const vertexShader = `
+#include <common>
+#include <logdepthbuf_pars_vertex>
 attribute float kind;
 attribute float phase;
 attribute vec2 lateral;
@@ -77,6 +79,7 @@ attribute float alpha;
 uniform float time;
 uniform float strength;
 uniform float pixels;
+uniform float unit;
 varying vec3 vTint;
 varying float vAlpha;
 void main() {
@@ -100,18 +103,28 @@ void main() {
     p = vec3(s, 0.16 * s * s / max(strength, 0.2) + lateral.x * spread, lateral.y * spread * 0.55);
     fade = pow(1.0 - f, 1.2) * smoothstep(0.0, 0.06, f);
   }
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  // unit lleva la cola a la escala de la escena (1 en la didáctica, UA en la real).
+  vec4 mv = modelViewMatrix * vec4(p * unit, 1.0);
   gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
   // Tamaño en pantalla acotado: de cerca, la división por la profundidad lo dispararía.
-  gl_PointSize = min(size * pixels / max(-mv.z, 0.05), 64.0);
+  gl_PointSize = min(size * unit * pixels / max(-mv.z, 0.05 * unit), 64.0);
   vTint = tint;
-  vAlpha = alpha * fade * min(1.0, strength * 1.5);
+  // Con la cámara junto al núcleo (dentro del volumen de la cola) los sprites no la
+  // representan: la cola se desvanece entera y reaparece al alejarse.
+  float nucleus = length((modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+  vAlpha = alpha * fade * min(1.0, strength * 1.5)
+    * smoothstep(0.05 * unit, 0.5 * unit, nucleus)
+    * smoothstep(0.02 * unit, 0.2 * unit, -mv.z);
 }`;
 
 const fragmentShader = `
+#include <common>
+#include <logdepthbuf_pars_fragment>
 varying vec3 vTint;
 varying float vAlpha;
 void main() {
+  #include <logdepthbuf_fragment>
   vec2 c = gl_PointCoord - 0.5;
   float a = exp(-dot(c, c) * 14.0) * vAlpha;
   if (a < 0.002) discard;
@@ -139,6 +152,7 @@ export function createCometTail(pixelRatio = 1) {
       time: { value: 0 },
       strength: { value: 1 },
       pixels: { value: 160 * pixelRatio },
+      unit: { value: 1 },
     },
     vertexShader,
     fragmentShader,
@@ -157,7 +171,8 @@ export function createCometTail(pixelRatio = 1) {
     object: points,
     // nucleus: posición del núcleo; velocity: dirección del movimiento orbital;
     // strength: actividad entre 0 y 1 según la distancia al Sol.
-    update({ nucleus, velocity, strength }) {
+    // unit: tamaño de la cola en unidades de la escena (1 = escala didáctica).
+    update({ nucleus, velocity, strength, unit = 1 }) {
       points.visible = strength > 0;
       if (!points.visible) return;
       x.copy(nucleus).normalize(); // el Sol está en el origen
@@ -171,6 +186,7 @@ export function createCometTail(pixelRatio = 1) {
       points.position.copy(nucleus);
       points.quaternion.setFromRotationMatrix(basis);
       material.uniforms.strength.value = strength;
+      material.uniforms.unit.value = unit;
     },
     // Segundos del flujo de partículas; un valor fijo deja la cola quieta.
     setTime(seconds) {

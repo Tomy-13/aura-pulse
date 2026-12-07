@@ -11,7 +11,12 @@ import {
   visual,
   trajectory,
   bodies,
+  bodyRadius,
+  place,
+  realPosition,
+  AU_KM,
 } from "../src/services/solar.js";
+import { apparentRadius, beaconAlpha } from "../src/services/bodyBeacons.js";
 import {
   recordFor,
   orbitPosition,
@@ -28,6 +33,59 @@ import {
 import { latestRequest } from "../src/services/api.js";
 import { subsolarPoint, equatorialToGlobe } from "../src/services/sun.js";
 import { Vector3 } from "three";
+
+test("escala real: tamaños y distancias físicas en UA, escala didáctica intacta", () => {
+  const date = new Date("2026-12-07T12:00:00Z");
+  // El Sol mide ~109 Tierras de diámetro y Júpiter ~11.
+  assert.ok(
+    Math.abs(bodyRadius("Sun", "real") / bodyRadius("Earth", "real") - 109.2) <
+      0.1,
+  );
+  assert.ok(
+    Math.abs(
+      bodyRadius("Jupiter", "real") / bodyRadius("Earth", "real") - 10.97,
+    ) < 0.01,
+  );
+  assert.equal(bodyRadius("Earth", "real"), 6371 / AU_KM);
+  assert.equal(bodyRadius("Earth", "didactic"), bodies.Earth[4]);
+  // La Tierra está a ~1 UA del Sol y la Luna a ~384.400 km de la Tierra.
+  const earth = realPosition("Earth", date),
+    moon = realPosition("Moon", date);
+  assert.ok(
+    Math.abs(Math.hypot(...earth) - physical("Earth", date).Length()) < 1e-12,
+  );
+  const lunar = Math.hypot(...moon.map((v, i) => v - earth[i])) * AU_KM;
+  assert.ok(lunar > 356000 && lunar < 407000, `Luna a ${lunar} km`);
+  // Neptuno a ~30 UA; la escala didáctica sigue siendo la logarítmica.
+  assert.ok(
+    Math.abs(Math.hypot(...realPosition("Neptune", date)) - 29.9) < 0.3,
+  );
+  assert.deepEqual(place("Mars", date, "didactic"), visual("Mars", date));
+  assert.deepEqual(place("Mars", date, "real"), realPosition("Mars", date));
+  // La órbita real de la Tierra se mantiene cerca de 1 UA.
+  for (const p of trajectory("Earth", date, "real"))
+    assert.ok(Math.abs(Math.hypot(...p) - 1) < 0.02);
+  // La escala viaja en la URL: real por defecto.
+  assert.equal(readObservation("?scene=solar").scale, "real");
+  const s = readObservation("?scene=solar&scale=didactic");
+  assert.equal(s.scale, "didactic");
+  assert.deepEqual(readObservation(encodeObservation(s)), s);
+});
+
+test("balizas: visibles mientras el cuerpo mide menos de unos píxeles", () => {
+  // La Tierra vista desde 1 UA con 800 px de alto y 52° de campo: ~0,04 px.
+  const earth = apparentRadius(6371 / AU_KM, 1, 52, 800);
+  assert.ok(earth < 0.1);
+  assert.equal(beaconAlpha(earth), 1);
+  assert.equal(beaconAlpha(10), 0);
+  assert.ok(beaconAlpha(3) > beaconAlpha(5));
+  // Duplicar la distancia reduce el radio aparente a la mitad.
+  assert.ok(
+    Math.abs(
+      apparentRadius(1, 4, 52, 800) * 2 - apparentRadius(1, 2, 52, 800),
+    ) < 1e-9,
+  );
+});
 import { Body, Equator, Observer } from "astronomy-engine";
 import {
   equatorial,

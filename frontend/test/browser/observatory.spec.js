@@ -161,3 +161,28 @@ test("Sudán no pinta el resto del globo y el clic en el océano vuelve a la vis
     "2.3",
   ]);
 });
+
+test("Sistema Solar a escala real por defecto, con alternancia a la didáctica", async ({
+  page,
+}) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const scale = () => new URL(page.url()).searchParams.get("scale");
+  await page.goto("/?scene=solar&solarDate=2026-12-07T12:00:00.000Z");
+  const real = page.getByRole("button", { name: "Escala real" }),
+    didactic = page.getByRole("button", { name: "Escala didáctica" });
+  await expect(real).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".solar-canvas canvas")).toBeVisible();
+  // Sin parámetro, la dirección ya significa escala real.
+  expect(scale()).toBeNull();
+  await didactic.click();
+  await expect(didactic).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(scale).toBe("didactic");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Escala didáctica" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Escala real" }).click();
+  await expect.poll(scale).toBe("real");
+  expect(errors).toEqual([]);
+});

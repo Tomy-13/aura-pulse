@@ -100,13 +100,29 @@ export function visual(body, date) {
   const distance = Math.hypot(v.x, v.y, v.z);
   return plane(v).map((x) => (x / distance) * (3 + 11 * Math.log1p(distance)));
 }
-export function trajectory(body, date) {
+// Unidad astronómica en kilómetros (IAU 2012).
+export const AU_KM = 149597870.7;
+// Escalas del Sistema Solar:
+// - real: posiciones y radios físicos en UA, en el marco del render;
+// - didactic: distancias comprimidas en escala logarítmica y radios aumentados.
+export const scales = ["real", "didactic"];
+export function realPosition(body, date) {
+  if (body === "Sun") return [0, 0, 0];
+  return plane(physical(body, date));
+}
+export function place(body, date, scale = "didactic") {
+  return scale === "real" ? realPosition(body, date) : visual(body, date);
+}
+export function bodyRadius(body, scale = "didactic") {
+  return scale === "real" ? bodies[body][1] / AU_KM : bodies[body][4];
+}
+export function trajectory(body, date, scale = "didactic") {
   const days = bodies[body][2];
   return Array.from({ length: 97 }, (_, i) => {
     const t = new Date(+date + (days * 86400000 * i) / 96);
-    const point = visual(body, t);
+    const point = place(body, t, scale);
     if (body !== "Moon") return point;
-    const origin = visual("Earth", t);
+    const origin = place("Earth", t, scale);
     return point.map((n, j) => n - origin[j]);
   });
 }

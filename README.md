@@ -102,6 +102,10 @@ APP_URL=http://127.0.0.1:5185 npm run test:e2e
 
 La prueba astronómica compara Tierra, Marte y Luna con vectores geométricos de Horizons, centros 399, 499 y 301, respectivamente, origen en el Sol (`500@10`), plano del marco ICRF, unidades UA y fecha juliana 2451545.0 TDB. Usa una tolerancia de 0,0001 UA y datos fijados en `frontend/test/fixtures/jpl-j2000.json`. Astronomy Engine calcula posiciones en el sistema ecuatorial J2000. El render convierte a eclíptica, comprime distancias y magnifica los radios. La Luna se dibuja respecto a la Tierra. Las fichas conservan las distancias físicas. [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) · [Astronomy Engine](https://github.com/cosinekitty/astronomy)
 
+### Tamaño de compilación
+
+Sobre el mismo checkout y con Vite 7.3.1, el JavaScript anterior ocupaba 1.917,94 kB en un único archivo. La nueva entrada ocupa 79,42 kB. Abrir la Tierra añade 1.214,59 kB de la escena, 594,50 kB de render 3D compartido y 6,83 kB del panel. La navegación solar añade 49,09 kB y la propagación de la EEI añade 22,65 kB bajo demanda. Son tamaños sin comprimir y excluyen texturas.
+
 ## Fuentes y atribución
 
 - Sismos del USGS. El catálogo histórico y el feed periódico se importan con el identificador de evento del proveedor. [USGS GeoJSON](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) · [Catálogo FDSN](https://earthquake.usgs.gov/fdsnws/event/1/)

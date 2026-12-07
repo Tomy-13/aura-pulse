@@ -4,6 +4,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { addCelestialSky } from "../services/celestialSky.js";
 import { bleedCanvas, centerOnStage } from "../services/bleed.js";
+import { createCometTail } from "../services/cometTail.js";
+import { smallBodyGeometry } from "../services/smallBodyShape.js";
 import {
   bodies,
   minorBodies,
@@ -78,33 +80,18 @@ function saturnRings() {
   return ring;
 }
 const tails = new Map();
-const tailAxis = new THREE.Vector3(1, 0, 0),
-  radial = new THREE.Vector3();
-function makeCometTail() {
-  const coords = [],
-    colors = [];
-  for (let i = 0; i < 500; i++) {
-    const t = (i + 0.5) / 500,
-      angle = i * 2.39996,
-      spread = Math.sqrt(t) * (0.22 + 0.18 * Math.sin(i * 7.15));
-    coords.push(4.8 * t, Math.cos(angle) * spread, Math.sin(angle) * spread);
-    colors.push(0.4 * (1 - t), 0.85 * (1 - t), 1 - t);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.Points(
-    geo,
-    new THREE.PointsMaterial({
-      size: 0.075,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
+const before = new THREE.Vector3(),
+  after = new THREE.Vector3();
+// Dirección del movimiento orbital en el espacio del render, por diferencia de ±1 día.
+function velocity(id, date) {
+  before.fromArray(visual(id, new Date(+date - 86400000)));
+  after.fromArray(visual(id, new Date(+date + 86400000)));
+  return after.sub(before);
 }
+// Rotación propia de los cuerpos menores (horas), para que el relieve se mueva con el reloj.
+const spin = { Vesta: 5.342, Eros: 5.27, Halley: 52.8, Churyumov: 12.4 };
+const reducedMotion = () =>
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
 function visitPerihelion() {
   running.value = false;
   changeDate(
@@ -175,18 +162,15 @@ function focus(jump = false) {
 }
 function positions() {
   for (const [id, m] of meshes) m.position.fromArray(visual(id, epoch.value));
-  for (const [id, tail] of tails) {
-    const strength = Math.max(0, 1 - physical(id, epoch.value).Length() / 3);
-    tail.visible = strength > 0;
-    if (tail.visible) {
-      tail.position.copy(meshes.get(id).position);
-      tail.quaternion.setFromUnitVectors(
-        tailAxis,
-        radial.copy(tail.position).normalize(),
-      );
-      tail.scale.setScalar(strength * 1.6);
-    }
-  }
+  for (const [id, hours] of Object.entries(spin))
+    meshes.get(id).rotation.y =
+      ((+epoch.value / 3600000 / hours) % 1) * 2 * Math.PI;
+  for (const [id, tail] of tails)
+    tail.update({
+      nucleus: meshes.get(id).position,
+      velocity: velocity(id, epoch.value),
+      strength: Math.max(0, 1 - physical(id, epoch.value).Length() / 3),
+    });
   if (paths.has("Moon"))
     paths.get("Moon").position.copy(meshes.get("Earth").position);
   focus();
@@ -237,6 +221,8 @@ function frame(time) {
     }
   }
   last = time;
+  if (!reducedMotion())
+    for (const tail of tails.values()) tail.setTime(time / 1000);
   controls.update();
   renderer.render(scene, camera);
   const w = stage.value.clientWidth,
@@ -290,8 +276,8 @@ onMounted(() => {
     controls.enableDamping = true;
     controls.minDistance = 1;
     controls.maxDistance = 180;
-    scene.add(new THREE.AmbientLight(0xffffff, 1.45));
-    const sunLight = new THREE.PointLight(0xffefdb, 2.25, 0, 0);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const sunLight = new THREE.PointLight(0xffefdb, 3.1, 0, 0);
     scene.add(sunLight);
     for (const id of names) {
       const [, , , color, radius] = bodies[id];
@@ -302,14 +288,19 @@ onMounted(() => {
       const material =
         id === "Sun"
           ? new THREE.MeshBasicMaterial({ color: 0xffffff, map })
-          : new THREE.MeshStandardMaterial({
-              color: map ? "white" : color,
-              map,
-              roughness: 1,
-            });
+          : isMinor
+            ? new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.96,
+              })
+            : new THREE.MeshStandardMaterial({
+                color: map ? "white" : color,
+                map,
+                roughness: 1,
+              });
       const mesh = new THREE.Mesh(
         isMinor
-          ? new THREE.IcosahedronGeometry(radius, 1)
+          ? smallBodyGeometry(id)
           : new THREE.SphereGeometry(radius, 96, 64),
         material,
       );
@@ -322,11 +313,12 @@ onMounted(() => {
       }
       if (id === "Sun") mesh.add(sunHalo());
       if (minorBodies[id]?.kind === "Cometa") {
-        const tail = makeCometTail();
-        scene.add(tail);
+        const tail = createCometTail(renderer.getPixelRatio());
+        scene.add(tail.object);
         tails.set(id, tail);
       }
-      if (isMinor) mesh.scale.set(1.27, 0.82, 0.91);
+      // La geometría tiene radio medio 1: la escala es el radio visual del cuerpo.
+      if (isMinor) mesh.scale.setScalar(radius);
       if (id !== "Sun") {
         const path = new THREE.Line(
           new THREE.BufferGeometry(),
@@ -344,6 +336,7 @@ onMounted(() => {
       renderer.setSize(view.width, view.height);
       camera.aspect = view.width / Math.max(view.height, 1);
       centerOnStage(camera, 52, view);
+      for (const tail of tails.values()) tail.resize(view.height);
     });
     positions();
     redrawPaths();

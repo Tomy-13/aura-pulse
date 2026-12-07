@@ -54,3 +54,25 @@ test("Sistema Solar", async ({ page }) => {
   await expect(page.locator(".solar-canvas canvas")).toBeVisible();
   await expect(page).toHaveScreenshot("sistema-solar.png");
 });
+
+test("asteroide con relieve: 4 Vesta", async ({ page }) => {
+  await settle(
+    page,
+    "/?scene=solar&body=Vesta&solarDate=2026-12-07T12:00:00.000Z",
+    ".solar-canvas canvas",
+  );
+  await expect(page.getByRole("heading", { name: "4 Vesta" })).toBeVisible();
+  await expect(page).toHaveScreenshot("asteroide-vesta.png");
+});
+
+test("cometa 67P con coma y colas cerca del perihelio", async ({ page }) => {
+  await settle(
+    page,
+    "/?scene=solar&body=Churyumov&solarDate=2028-03-20T00:00:00.000Z",
+    ".solar-canvas canvas",
+  );
+  await expect(
+    page.getByRole("heading", { name: "67P/Churyumov-Gerasimenko" }),
+  ).toBeVisible();
+  await expect(page).toHaveScreenshot("cometa-67p.png");
+});

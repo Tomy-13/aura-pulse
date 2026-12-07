@@ -27,6 +27,74 @@ import {
 } from "../src/services/observation.js";
 import { latestRequest } from "../src/services/api.js";
 import { subsolarPoint } from "../src/services/sun.js";
+import { Vector3 } from "three";
+import {
+  smallBodyGeometry,
+  shapeProfiles,
+} from "../src/services/smallBodyShape.js";
+import { createCometTail, tailParticles } from "../src/services/cometTail.js";
+
+test("formas de cuerpos menores: deterministas, radio medio 1 y siluetas reconocibles", () => {
+  const size = (id) => {
+    const g = smallBodyGeometry(id, 3);
+    g.computeBoundingBox();
+    return { g, s: g.boundingBox.max.clone().sub(g.boundingBox.min) };
+  };
+  for (const id of Object.keys(shapeProfiles)) {
+    const { g } = size(id),
+      p = g.attributes.position.array;
+    assert.ok(p.every(Number.isFinite), id);
+    assert.deepEqual(p, smallBodyGeometry(id, 3).attributes.position.array);
+    let mean = 0;
+    for (let i = 0; i < p.length; i += 3)
+      mean += Math.hypot(p[i], p[i + 1], p[i + 2]);
+    assert.ok(Math.abs(mean / (p.length / 3) - 1) < 1e-6, id);
+    assert.equal(g.attributes.color.count, g.attributes.position.count);
+  }
+  // Eros mide unos 34 × 11 × 11 km: claramente alargado.
+  const eros = size("Eros").s;
+  assert.ok(eros.x / Math.max(eros.y, eros.z) > 2);
+  // Vesta es casi esférico.
+  const vesta = size("Vesta").s;
+  assert.ok(vesta.x / vesta.z < 1.3);
+  // 67P: el cuello entre lóbulos es más estrecho que los lóbulos.
+  const duck = smallBodyGeometry("Churyumov", 4).attributes.position;
+  const width = (x0) => {
+    let w = 0;
+    for (let i = 0; i < duck.count; i++)
+      if (Math.abs(duck.getX(i) - x0) < 0.08)
+        w = Math.max(w, Math.hypot(duck.getY(i), duck.getZ(i)));
+    return w;
+  };
+  assert.ok(width(0.2) < width(-0.5) && width(0.2) < width(0.75));
+});
+
+test("cola de cometa: partículas deterministas y marco antisolar con polvo rezagado", () => {
+  const a = tailParticles(),
+    b = tailParticles();
+  assert.deepEqual(a, b);
+  assert.deepEqual(
+    [0, 1, 2].map((k) => a.kind.filter((v) => v === k).length),
+    [260, 1100, 1500],
+  );
+  const tail = createCometTail();
+  tail.update({
+    nucleus: new Vector3(2, 0, 0),
+    velocity: new Vector3(0, 0.3, 0.1),
+    strength: 0.5,
+  });
+  const along = new Vector3(1, 0, 0).applyQuaternion(tail.object.quaternion);
+  const behind = new Vector3(0, 1, 0).applyQuaternion(tail.object.quaternion);
+  assert.ok(along.distanceTo(new Vector3(1, 0, 0)) < 1e-9);
+  assert.ok(behind.dot(new Vector3(0, -0.3, -0.1).normalize()) > 0.999);
+  tail.update({
+    nucleus: new Vector3(5, 0, 0),
+    velocity: new Vector3(0, 1, 0),
+    strength: 0,
+  });
+  assert.equal(tail.object.visible, false);
+  tail.dispose();
+});
 
 test("punto subsolar en equinoccio, solsticio y el instante demo", () => {
   const near = (actual, expected, tolerance) =>

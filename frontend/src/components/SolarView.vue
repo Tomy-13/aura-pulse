@@ -8,6 +8,7 @@ import { createCometTail } from "../services/cometTail.js";
 import { smallBodyGeometry } from "../services/smallBodyShape.js";
 import {
   bodies,
+  equatorialToRender,
   minorBodies,
   modeledPerihelion,
   physical,
@@ -47,7 +48,7 @@ let scene,
   focused = false,
   last = 0,
   accrued = 0,
-  disposeSky;
+  sky;
 const textures = [];
 function loadMap(url) {
   const texture = new THREE.TextureLoader().load(url);
@@ -267,7 +268,10 @@ function frame(time) {
 onMounted(() => {
   try {
     scene = new THREE.Scene();
-    disposeSky = addCelestialSky(scene);
+    sky = addCelestialSky(scene, {
+      pixelRatio: Math.min(devicePixelRatio, 1.75),
+    });
+    sky.setFrame(equatorialToRender);
     camera = new THREE.PerspectiveCamera(52, 1, 0.05, 500);
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -356,7 +360,7 @@ onBeforeUnmount(() => {
   resize?.();
   controls?.dispose();
   renderer?.domElement.removeEventListener("click", point);
-  disposeSky?.();
+  sky?.dispose();
   scene?.traverse((o) => {
     o.geometry?.dispose();
     o.material?.dispose();

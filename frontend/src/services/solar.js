@@ -68,13 +68,22 @@ export function physical(body, date) {
   }
   return HelioVector(body, date);
 }
+const obliquity = (23.4392911 * Math.PI) / 180;
+// Ecuatorial J2000 → espacio del render (eclíptica en el plano xz). Matriz por filas.
+export const equatorialToRender = [
+  1,
+  0,
+  0,
+  0,
+  -Math.sin(obliquity),
+  Math.cos(obliquity),
+  0,
+  -Math.cos(obliquity),
+  -Math.sin(obliquity),
+];
 function plane({ x, y, z }) {
-  const obliquity = (23.4392911 * Math.PI) / 180;
-  return [
-    x,
-    z * Math.cos(obliquity) - y * Math.sin(obliquity),
-    -(y * Math.cos(obliquity) + z * Math.sin(obliquity)),
-  ];
+  const m = equatorialToRender;
+  return [0, 3, 6].map((r) => m[r] * x + m[r + 1] * y + m[r + 2] * z);
 }
 export function visual(body, date) {
   if (body === "Sun") return [0, 0, 0];

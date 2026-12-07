@@ -34,7 +34,11 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
 
 - `App.vue` orquesta escenas, capas y paneles. `observation.js` lee y escribe la URL (`readObservation`/`encodeObservation`) y contiene la geometría pura (cámara del país, `globeCountries`, cajas de vista).
 - `GlobeView.vue` encapsula globe.gl. Los añadidos a la escena son servicios con la forma `addX(globe) → { …, dispose }`:
-  - `celestialSky.js`: cielo estrellado.
+  - `celestialSky.js`: cielo estrellado, con dos capas.
+    - Estrellas del catálogo Yale (`public/maps/bright-stars.json`) como puntos a resolución nativa.
+    - Resplandor galáctico de `star-sky.jpg`. Esta textura está en coordenadas galácticas: la longitud crece hacia la izquierda y el sur queda arriba.
+
+    `setFrame(filas)` recibe la matriz ecuatorial→escena: `equatorialToGlobe(fecha)` en el globo y `equatorialToRender` en el Sistema Solar.
   - `earthquakeMarkers.js`: epicentros.
   - `earthSurface.js`: Sol real con `sun.js`, luces nocturnas, especular y bloom.
 

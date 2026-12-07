@@ -26,8 +26,61 @@ import {
   viewportBox,
 } from "../src/services/observation.js";
 import { latestRequest } from "../src/services/api.js";
-import { subsolarPoint } from "../src/services/sun.js";
+import { subsolarPoint, equatorialToGlobe } from "../src/services/sun.js";
 import { Vector3 } from "three";
+import { Body, Equator, Observer } from "astronomy-engine";
+import {
+  equatorial,
+  galactic,
+  starColor,
+} from "../src/services/celestialSky.js";
+
+test("cielo: catálogo real, alineación galáctica y marco sidéreo coherente con el Sol", () => {
+  const near = (a, b, tol, msg) =>
+    assert.ok(Math.abs(a - b) < tol, `${msg}: ${a} ≉ ${b}`);
+  // Centro galáctico (Sgr A*) y Nubes de Magallanes en coordenadas galácticas.
+  const center = galactic(equatorial(266.405, -28.936));
+  near(Math.min(center.l, 360 - center.l), 0, 0.05, "l del centro");
+  near(center.b, 0, 0.05, "b del centro");
+  const lmc = galactic(equatorial(80.894, -69.756));
+  near(lmc.l, 280.47, 0.1, "l de la Gran Nube");
+  near(lmc.b, -32.89, 0.1, "b de la Gran Nube");
+  // Catálogo: ~9.100 estrellas y Sirio (α CMa) como la más brillante.
+  const { stars } = JSON.parse(
+    fs.readFileSync(
+      new URL("../public/maps/bright-stars.json", import.meta.url),
+    ),
+  );
+  assert.ok(stars.length / 4 > 9000);
+  let brightest = 0;
+  for (let i = 0; i < stars.length; i += 4)
+    if (stars[i + 2] < stars[brightest + 2]) brightest = i;
+  near(stars[brightest], 101.287, 0.01, "AR de Sirio");
+  near(stars[brightest + 1], -16.716, 0.01, "Dec de Sirio");
+  near(stars[brightest + 2], -1.46, 0.01, "magnitud de Sirio");
+  // Color por temperatura: azulado para B−V negativo, rojizo para B−V alto.
+  const [rb, , bb] = starColor(-0.3),
+    [rr, , br] = starColor(1.8);
+  assert.ok(bb > rb && rr > br);
+  // El marco sidéreo lleva la dirección del Sol al mismo punto que subsolarPoint.
+  const date = new Date("2026-12-07T12:00:00Z");
+  const sun = Equator(Body.Sun, date, new Observer(0, 0, 0), true, true);
+  const m = equatorialToGlobe(date),
+    e = equatorial(sun.ra * 15, sun.dec);
+  const w = [0, 3, 6].map(
+    (r) => m[r] * e[0] + m[r + 1] * e[1] + m[r + 2] * e[2],
+  );
+  // Convención de three-globe: φ = 90° − lat, θ = 90° − lng.
+  const { lat, lng } = subsolarPoint(date),
+    phi = ((90 - lat) * Math.PI) / 180,
+    theta = ((90 - lng) * Math.PI) / 180;
+  const expected = [
+    Math.sin(phi) * Math.cos(theta),
+    Math.cos(phi),
+    Math.sin(phi) * Math.sin(theta),
+  ];
+  w.forEach((v, i) => near(v, expected[i], 1e-9, "eje " + i));
+});
 import {
   smallBodyGeometry,
   shapeProfiles,

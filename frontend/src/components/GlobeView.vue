@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { addCelestialSky } from "../services/celestialSky.js";
+import { equatorialToGlobe } from "../services/sun.js";
 import { addEarthquakeMarkers } from "../services/earthquakeMarkers.js";
 import { addEarthSurface } from "../services/earthSurface.js";
 import { bleedCanvas, bleedFov } from "../services/bleed.js";
@@ -139,7 +140,11 @@ watch(() => props.tracks, paint);
 watch(() => props.observation.country, highlight);
 watch(
   () => props.time,
-  (t) => t && surface?.setTime(t),
+  (t) => {
+    if (!t) return;
+    surface?.setTime(t);
+    sky?.setFrame(equatorialToGlobe(t));
+  },
 );
 watch(
   () => props.countries,
@@ -215,7 +220,11 @@ onMounted(() => {
     go({ lat, lng, altitude }, 0);
     surface = addEarthSurface(globe);
     if (props.time) surface.setTime(props.time);
-    sky = addCelestialSky(globe.scene());
+    sky = addCelestialSky(globe.scene(), {
+      pixelRatio: globe.renderer().getPixelRatio(),
+    });
+    // El cielo gira con el tiempo sidéreo, coherente con la posición del Sol.
+    sky.setFrame(equatorialToGlobe(props.time || new Date()));
     epicenters = addEarthquakeMarkers(globe, el.value, (id) =>
       emit("event", id),
     );
@@ -232,7 +241,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   live = false;
-  sky?.();
+  sky?.dispose();
   epicenters?.dispose();
   surface?.dispose();
   for (const material of Object.values(caps)) material.dispose();

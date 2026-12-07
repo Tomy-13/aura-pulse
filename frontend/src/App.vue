@@ -36,6 +36,7 @@ import {
   readObservation,
   encodeObservation,
   countryCamera,
+  globeCountries,
   viewportBox,
   layerNames,
 } from "./services/observation.js";
@@ -284,7 +285,7 @@ onMounted(async () => {
       return { catalog, context };
     },
     ({ catalog, context }) => {
-      countries.value = catalog.data;
+      countries.value = globeCountries(catalog.data);
       demo.value = context.demo;
       catalogReady.value = true;
       now.value = new Date(context.now);

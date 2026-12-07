@@ -46,3 +46,36 @@ test('observación compartida desde Chile hasta el Sistema Solar',async({page})=
   await expect(page.getByRole('button',{name:'EEI',exact:true})).toHaveAttribute('aria-pressed','true')
   expect(errors).toEqual([])
 })
+test('el océano no selecciona Sudán y Sudán no pinta el resto del globo',async({page})=>{
+  const atlantic='lat=0&lng=-30&altitude=2&rotate=0&layers='
+  const open=async(extra='')=>{
+    await page.goto('/?'+atlantic+extra)
+    await page.locator('#country-list option[value="Sudán"]').waitFor({state:'attached'})
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(500)
+  }
+  const ocean=async()=>{
+    const box=await page.locator('.globe canvas').boundingBox()
+    const size=24,clip={x:box.x+box.width/2-size/2,y:box.y+box.height/2-size/2,width:size,height:size}
+    const png=(await page.screenshot({clip})).toString('base64')
+    return page.evaluate(async src=>{
+      const img=new Image();img.src='data:image/png;base64,'+src;await img.decode()
+      const c=document.createElement('canvas');c.width=img.width;c.height=img.height
+      const g=c.getContext('2d');g.drawImage(img,0,0)
+      const d=g.getImageData(0,0,c.width,c.height).data,sum=[0,0,0]
+      for(let i=0;i<d.length;i+=4)for(let k=0;k<3;k++)sum[k]+=d[i+k]
+      return sum.map(v=>v/(d.length/4))
+    },png)
+  }
+  await open()
+  const plain=await ocean()
+  await page.locator('.globe canvas').click()
+  await expect.poll(()=>new URL(page.url()).searchParams.get('siteLng')).toMatch(/^-?\d/)
+  expect(Math.abs(Number(new URL(page.url()).searchParams.get('siteLng'))+30)).toBeLessThan(10)
+  expect(new URL(page.url()).searchParams.get('country')).toBeNull()
+  await expect(page.getByRole('heading',{name:'Explorar la Tierra'})).toBeVisible()
+  await open('&country=SDN')
+  await expect(page.getByRole('heading',{name:'Sudán',exact:true})).toBeVisible()
+  const selected=await ocean()
+  for(let k=0;k<3;k++)expect(Math.abs(selected[k]-plain[k])).toBeLessThan(8)
+})

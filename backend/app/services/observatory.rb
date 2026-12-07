@@ -1,5 +1,7 @@
 module Observatory
   DEMO_TIME = Time.utc(2026, 12, 7, 12)
+  # ST_MakeValid puede dejar astillas casi sin área; la parte real más pequeña de Natural Earth 1:110m mide 0,06 grados².
+  MIN_PART_AREA = 0.001
   def self.demo?
     ENV["AURA_DEMO"] == "1"
   end
@@ -18,7 +20,10 @@ module Observatory
         name = db.quote(properties.fetch("NAME_ES"))
         geometry = db.quote(feature.fetch("geometry").to_json)
         db.execute(<<~SQL)
-          INSERT INTO countries VALUES (#{id},#{name},ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(#{geometry}),4326)),3)))
+          INSERT INTO countries VALUES (#{id},#{name},(
+            SELECT ST_ForcePolygonCW(ST_Multi(ST_Collect(part.geom)))
+            FROM ST_Dump(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(#{geometry}),4326)),3)) AS part
+            WHERE ST_Area(part.geom) >= #{MIN_PART_AREA}))
           ON CONFLICT(id) DO UPDATE SET name=excluded.name,boundary=excluded.boundary
         SQL
       end

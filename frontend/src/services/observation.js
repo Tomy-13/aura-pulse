@@ -85,6 +85,51 @@ export function countryCamera(feature) {
   );
   return { lat, lng, altitude: Math.max(0.12, Math.min(2.2, span / 36)) };
 }
+// Área esférica en estereorradianes con la orientación de globe.gl (d3-geo): el interior queda
+// a la derecha del recorrido, de modo que un anillo invertido encierra casi toda la esfera.
+function ringArea(ring) {
+  const rad = Math.PI / 180;
+  let sum = 0,
+    lambda0 = ring[0][0] * rad,
+    phi0 = (ring[0][1] * rad) / 2 + Math.PI / 4,
+    cos0 = Math.cos(phi0),
+    sin0 = Math.sin(phi0);
+  for (const [lng, lat] of ring.slice(1)) {
+    const lambda = lng * rad,
+      phi = (lat * rad) / 2 + Math.PI / 4,
+      cos = Math.cos(phi),
+      sin = Math.sin(phi),
+      delta = lambda - lambda0,
+      sign = delta >= 0 ? 1 : -1,
+      k = sin0 * sin;
+    sum += Math.atan2(
+      k * sign * Math.sin(sign * delta),
+      cos0 * cos + k * Math.cos(sign * delta),
+    );
+    [lambda0, cos0, sin0] = [lambda, cos, sin];
+  }
+  return sum < 0 ? 2 * sum + 4 * Math.PI : 2 * sum;
+}
+// Descarta anillos que encierran más de media esfera: globe.gl los pinta como el globo entero.
+// Los agujeros se miden en sentido inverso, porque recortan el área que queda a su izquierda.
+export function globeCountries(features) {
+  const half = 2 * Math.PI;
+  return features.flatMap((f) => {
+    const polygons = (
+      f.geometry.type === "Polygon"
+        ? [f.geometry.coordinates]
+        : f.geometry.coordinates
+    )
+      .filter(([outer]) => ringArea(outer) <= half)
+      .map(([outer, ...holes]) => [
+        outer,
+        ...holes.filter((hole) => ringArea([...hole].reverse()) <= half),
+      ]);
+    return polygons.length
+      ? [{ ...f, geometry: { type: "MultiPolygon", coordinates: polygons } }]
+      : [];
+  });
+}
 export function viewportBox({ lat, lng, altitude }) {
   if (altitude > 1.6) return "-180,-90,180,90";
   const dy = Math.min(85, altitude * 43),

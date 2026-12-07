@@ -44,6 +44,32 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     assert_not_equal all.dig("data","events",0,"id"),next_page.dig("data","events",0,"id")
   end
 
+  test "países sin partes degeneradas y con un único sentido de giro" do
+    Observatory.import_countries
+    db = ActiveRecord::Base.connection
+    degenerate = db.select_values(<<~SQL)
+      SELECT DISTINCT c.id FROM countries c, ST_Dump(c.boundary) part
+      WHERE ST_Area(part.geom) < #{Observatory::MIN_PART_AREA} ORDER BY 1
+    SQL
+    assert_empty degenerate
+    assert_equal 0, db.select_value("SELECT count(*) FROM countries WHERE NOT ST_IsPolygonCW(boundary)")
+    assert_equal 1, db.select_value("SELECT ST_NumGeometries(boundary) FROM countries WHERE id='SDN'")
+
+    get "/api/v1/countries"
+    assert_response :success
+    shapes = response.parsed_body["data"].to_h { |f| [f["id"], f.dig("geometry","coordinates")] }
+    sudan = shapes.fetch("SDN")
+    assert_equal 1, sudan.size
+    assert_operator sudan.dig(0,0).size, :>, 4
+    # Anillo exterior en sentido horario tras redondear a 5 decimales: área de Gauss negativa.
+    shapes.each do |id, polygons|
+      polygons.each do |(ring)|
+        area = ring.each_cons(2).sum { |(x1,y1),(x2,y2)| x1*y2 - x2*y1 }
+        assert_operator area, :<, 0, "#{id} tiene un anillo exterior antihorario"
+      end
+    end
+  end
+
   test "islas y caja que cruza 180 grados" do
     UsgsSyncService.ingest([feature("fiji",178.43,-18.13),feature("dateline",-179.8,-18.13)])
     assert_includes query(country: "FJI").dig("data","events").pluck("id"),"fiji"

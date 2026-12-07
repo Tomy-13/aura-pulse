@@ -3,7 +3,7 @@ class Api::V1::LayersController < ApplicationController
     render json: { error: { code: "invalid_input", message: error.message } }, status: :bad_request
   end
   def countries
-    rows = ActiveRecord::Base.connection.select_all("SELECT id,name,ST_AsGeoJSON(boundary,5) AS shape FROM countries ORDER BY name")
+    rows = ActiveRecord::Base.connection.select_all("SELECT id,name,ST_AsGeoJSON(ST_ForcePolygonCW(boundary),5) AS shape FROM countries ORDER BY name")
     render json: { data: rows.map { |r| { type: "Feature", id: r["id"], properties: { name: r["name"] }, geometry: JSON.parse(r["shape"]) } }, meta: { source: "Natural Earth 5.1.2" } }
   end
   def earthquakes

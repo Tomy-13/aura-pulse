@@ -5,7 +5,7 @@ import { AstroTime } from 'astronomy-engine'
 import {flightTrail,positionAt} from '../src/services/aircraft.js'
 import {smallEcliptic,minorBodies,modeledPerihelion,physical,visual,trajectory,bodies} from '../src/services/solar.js'
 import {recordFor,orbitPosition,orbitTrack,nextPass} from '../src/services/orbit.js'
-import {readObservation,encodeObservation,countryCamera,viewportBox} from '../src/services/observation.js'
+import {readObservation,encodeObservation,countryCamera,globeCountries,viewportBox} from '../src/services/observation.js'
 import {latestRequest} from '../src/services/api.js'
 test('Horizons J2000, centro Sol, EQJ, AU. Tolerancia 0.0001 UA',()=>{
   const ref=JSON.parse(fs.readFileSync(new URL('./fixtures/jpl-j2000.json',import.meta.url)))
@@ -23,6 +23,17 @@ test('selección, capas, evento y cámara sobreviven al enlace',()=>{
   const c=countryCamera({geometry:{type:'Polygon',coordinates:[[[179,-16],[-179,-16],[-179,-18],[179,-18],[179,-16]]]}})
   assert.equal(Math.abs(c.lng),180);assert.ok(c.altitude<1)
   assert.ok(Number(viewportBox(c).split(',')[0])>0)
+})
+test('la astilla de Sudán redondeada a 5 decimales no cubre el globo',()=>{
+  // Parte degenerada que devolvía /api/v1/countries tras ST_MakeValid y el redondeo a 5 decimales.
+  const sliver=[[33.96339,9.46428],[33.97498,8.68456],[33.96339,9.46429],[33.96339,9.46428]]
+  const sudan=[[22,22],[38,22],[38,9],[22,9],[22,22]]
+  const [f]=globeCountries([{type:'Feature',id:'SDN',properties:{name:'Sudán'},geometry:{type:'MultiPolygon',coordinates:[[sudan],[sliver]]}}])
+  assert.deepEqual(f.geometry.coordinates,[[sudan]])
+  assert.deepEqual(globeCountries([{id:'SDN',geometry:{type:'Polygon',coordinates:[sliver]}}]),[])
+  const lesotho=[[27,-30.5],[29,-30.5],[29,-28.5],[27,-28.5],[27,-30.5]]
+  const [zaf]=globeCountries([{id:'ZAF',geometry:{type:'Polygon',coordinates:[[[16,-22],[33,-22],[33,-35],[16,-35],[16,-22]],lesotho]}}])
+  assert.deepEqual(zaf.geometry.coordinates[0][1],lesotho)
 })
 test('una respuesta tardía no reemplaza a una nueva',async()=>{
   const r=latestRequest();const values=[];let complete

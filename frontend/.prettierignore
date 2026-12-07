@@ -9,4 +9,3 @@ test/browser/*-snapshots/
 index.html
 src/main.js
 src/services/mapService.js
-test/domain.test.js

@@ -1,75 +1,198 @@
-import { test } from 'node:test'
-import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import { AstroTime } from 'astronomy-engine'
-import {flightTrail,positionAt} from '../src/services/aircraft.js'
-import {smallEcliptic,minorBodies,modeledPerihelion,physical,visual,trajectory,bodies} from '../src/services/solar.js'
-import {recordFor,orbitPosition,orbitTrack,nextPass} from '../src/services/orbit.js'
-import {readObservation,encodeObservation,countryCamera,globeCountries,viewportBox} from '../src/services/observation.js'
-import {latestRequest} from '../src/services/api.js'
-test('Horizons J2000, centro Sol, EQJ, AU. Tolerancia 0.0001 UA',()=>{
-  const ref=JSON.parse(fs.readFileSync(new URL('./fixtures/jpl-j2000.json',import.meta.url)))
-  for(const [body,expected] of Object.entries(ref)){
-    const {x,y,z}=physical(body,AstroTime.FromTerrestrialTime(0))
-    assert.ok(Math.hypot(x-expected[0],y-expected[1],z-expected[2]) < .0001)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { AstroTime } from "astronomy-engine";
+import { flightTrail, positionAt } from "../src/services/aircraft.js";
+import {
+  smallEcliptic,
+  minorBodies,
+  modeledPerihelion,
+  physical,
+  visual,
+  trajectory,
+  bodies,
+} from "../src/services/solar.js";
+import {
+  recordFor,
+  orbitPosition,
+  orbitTrack,
+  nextPass,
+} from "../src/services/orbit.js";
+import {
+  readObservation,
+  encodeObservation,
+  countryCamera,
+  globeCountries,
+  viewportBox,
+} from "../src/services/observation.js";
+import { latestRequest } from "../src/services/api.js";
+test("Horizons J2000, centro Sol, EQJ, AU. Tolerancia 0.0001 UA", () => {
+  const ref = JSON.parse(
+    fs.readFileSync(new URL("./fixtures/jpl-j2000.json", import.meta.url)),
+  );
+  for (const [body, expected] of Object.entries(ref)) {
+    const { x, y, z } = physical(body, AstroTime.FromTerrestrialTime(0));
+    assert.ok(
+      Math.hypot(x - expected[0], y - expected[1], z - expected[2]) < 0.0001,
+    );
   }
-  const date=new Date('2026-12-07T12:00:00Z')
-  for(const body of Object.keys(bodies)){assert.ok(visual(body,date).every(Number.isFinite))}
-  assert.ok(trajectory('Moon',date).every(p=>Math.hypot(...p)<3))
-})
-test('selección, capas, evento y cámara sobreviven al enlace',()=>{
-  const s=readObservation('?country=CHL&layers=iss,weather&event=x&rotate=0&altitude=.5&scene=solar')
-  assert.deepEqual(readObservation(encodeObservation(s)),s)
-  const c=countryCamera({geometry:{type:'Polygon',coordinates:[[[179,-16],[-179,-16],[-179,-18],[179,-18],[179,-16]]]}})
-  assert.equal(Math.abs(c.lng),180);assert.ok(c.altitude<1)
-  assert.ok(Number(viewportBox(c).split(',')[0])>0)
-})
-test('la astilla de Sudán redondeada a 5 decimales no cubre el globo',()=>{
+  const date = new Date("2026-12-07T12:00:00Z");
+  for (const body of Object.keys(bodies)) {
+    assert.ok(visual(body, date).every(Number.isFinite));
+  }
+  assert.ok(trajectory("Moon", date).every((p) => Math.hypot(...p) < 3));
+});
+test("selección, capas, evento y cámara sobreviven al enlace", () => {
+  const s = readObservation(
+    "?country=CHL&layers=iss,weather&event=x&rotate=0&altitude=.5&scene=solar",
+  );
+  assert.deepEqual(readObservation(encodeObservation(s)), s);
+  const c = countryCamera({
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [179, -16],
+          [-179, -16],
+          [-179, -18],
+          [179, -18],
+          [179, -16],
+        ],
+      ],
+    },
+  });
+  assert.equal(Math.abs(c.lng), 180);
+  assert.ok(c.altitude < 1);
+  assert.ok(Number(viewportBox(c).split(",")[0]) > 0);
+});
+test("la astilla de Sudán redondeada a 5 decimales no cubre el globo", () => {
   // Parte degenerada que devolvía /api/v1/countries tras ST_MakeValid y el redondeo a 5 decimales.
-  const sliver=[[33.96339,9.46428],[33.97498,8.68456],[33.96339,9.46429],[33.96339,9.46428]]
-  const sudan=[[22,22],[38,22],[38,9],[22,9],[22,22]]
-  const [f]=globeCountries([{type:'Feature',id:'SDN',properties:{name:'Sudán'},geometry:{type:'MultiPolygon',coordinates:[[sudan],[sliver]]}}])
-  assert.deepEqual(f.geometry.coordinates,[[sudan]])
-  assert.deepEqual(globeCountries([{id:'SDN',geometry:{type:'Polygon',coordinates:[sliver]}}]),[])
-  const lesotho=[[27,-30.5],[29,-30.5],[29,-28.5],[27,-28.5],[27,-30.5]]
-  const [zaf]=globeCountries([{id:'ZAF',geometry:{type:'Polygon',coordinates:[[[16,-22],[33,-22],[33,-35],[16,-35],[16,-22]],lesotho]}}])
-  assert.deepEqual(zaf.geometry.coordinates[0][1],lesotho)
-})
-test('una respuesta tardía no reemplaza a una nueva',async()=>{
-  const r=latestRequest();const values=[];let complete
-  const old=r.run(()=>new Promise(resolve=>complete=resolve),v=>values.push(v),assert.fail)
-  await r.run(async()=>2,v=>values.push(v),assert.fail)
-  complete(1);await old;assert.deepEqual(values,[2])
-})
-test('EEI estimada y paso geométrico dentro de la ventana',()=>{
-  const record=recordFor({NORAD_CAT_ID:'25544',EPOCH:'2026-12-07T12:00:00',MEAN_MOTION:15.49,ECCENTRICITY:.0005,INCLINATION:51.64,RA_OF_ASC_NODE:104.2,ARG_OF_PERICENTER:54.5,MEAN_ANOMALY:61.3,MEAN_MOTION_DOT:.00013,MEAN_MOTION_DDOT:0,BSTAR:.00022})
-  const date=new Date('2026-12-07T12:00:00Z'),p=orbitPosition(record,date)
-  assert.ok(p.km>300&&p.km<500);assert.ok(orbitTrack(record,date).length>=40)
-  const pass=nextPass(record,date,-33.45,-70.66)
-  assert.ok(Date.parse(pass.time)>=+date&&Date.parse(pass.time)<=+date+48*3600000)
-})
+  const sliver = [
+    [33.96339, 9.46428],
+    [33.97498, 8.68456],
+    [33.96339, 9.46429],
+    [33.96339, 9.46428],
+  ];
+  const sudan = [
+    [22, 22],
+    [38, 22],
+    [38, 9],
+    [22, 9],
+    [22, 22],
+  ];
+  const [f] = globeCountries([
+    {
+      type: "Feature",
+      id: "SDN",
+      properties: { name: "Sudán" },
+      geometry: { type: "MultiPolygon", coordinates: [[sudan], [sliver]] },
+    },
+  ]);
+  assert.deepEqual(f.geometry.coordinates, [[sudan]]);
+  assert.deepEqual(
+    globeCountries([
+      { id: "SDN", geometry: { type: "Polygon", coordinates: [sliver] } },
+    ]),
+    [],
+  );
+  const lesotho = [
+    [27, -30.5],
+    [29, -30.5],
+    [29, -28.5],
+    [27, -28.5],
+    [27, -30.5],
+  ];
+  const [zaf] = globeCountries([
+    {
+      id: "ZAF",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [16, -22],
+            [33, -22],
+            [33, -35],
+            [16, -35],
+            [16, -22],
+          ],
+          lesotho,
+        ],
+      },
+    },
+  ]);
+  assert.deepEqual(zaf.geometry.coordinates[0][1], lesotho);
+});
+test("una respuesta tardía no reemplaza a una nueva", async () => {
+  const r = latestRequest();
+  const values = [];
+  let complete;
+  const old = r.run(
+    () => new Promise((resolve) => (complete = resolve)),
+    (v) => values.push(v),
+    assert.fail,
+  );
+  await r.run(
+    async () => 2,
+    (v) => values.push(v),
+    assert.fail,
+  );
+  complete(1);
+  await old;
+  assert.deepEqual(values, [2]);
+});
+test("EEI estimada y paso geométrico dentro de la ventana", () => {
+  const record = recordFor({
+    NORAD_CAT_ID: "25544",
+    EPOCH: "2026-12-07T12:00:00",
+    MEAN_MOTION: 15.49,
+    ECCENTRICITY: 0.0005,
+    INCLINATION: 51.64,
+    RA_OF_ASC_NODE: 104.2,
+    ARG_OF_PERICENTER: 54.5,
+    MEAN_ANOMALY: 61.3,
+    MEAN_MOTION_DOT: 0.00013,
+    MEAN_MOTION_DDOT: 0,
+    BSTAR: 0.00022,
+  });
+  const date = new Date("2026-12-07T12:00:00Z"),
+    p = orbitPosition(record, date);
+  assert.ok(p.km > 300 && p.km < 500);
+  assert.ok(orbitTrack(record, date).length >= 40);
+  const pass = nextPass(record, date, -33.45, -70.66);
+  assert.ok(
+    Date.parse(pass.time) >= +date &&
+      Date.parse(pass.time) <= +date + 48 * 3600000,
+  );
+});
 
-test('vectores eclípticos de cuatro cuerpos menores frente a JPL Horizons en su época',()=>{
-  const vectors=JSON.parse(fs.readFileSync(new URL('./fixtures/jpl-small-bodies.json',import.meta.url)))
-  const time=AstroTime.FromTerrestrialTime(2461381.5 - 2451545)
-  for(const [id,v] of Object.entries(vectors)){
-    const point=smallEcliptic(id,time)
-    assert.ok(Math.hypot(...point.map((n,i)=>n-v[i]))<1e-8,id)
+test("vectores eclípticos de cuatro cuerpos menores frente a JPL Horizons en su época", () => {
+  const vectors = JSON.parse(
+    fs.readFileSync(
+      new URL("./fixtures/jpl-small-bodies.json", import.meta.url),
+    ),
+  );
+  const time = AstroTime.FromTerrestrialTime(2461381.5 - 2451545);
+  for (const [id, v] of Object.entries(vectors)) {
+    const point = smallEcliptic(id, time);
+    assert.ok(Math.hypot(...point.map((n, i) => n - v[i])) < 1e-8, id);
   }
-})
-test('estela cronológica con interpolación a través del antimeridiano',()=>{
-  const previous={time:1000,coordinates:[179,0]},latest={time:11000,coordinates:[-179,2]}
-  const trail=flightTrail([latest,previous,latest],latest.time)
-  assert.equal(trail.length,2)
-  assert.deepEqual(positionAt({trail},6000),[-180,1])
-})
+});
+test("estela cronológica con interpolación a través del antimeridiano", () => {
+  const previous = { time: 1000, coordinates: [179, 0] },
+    latest = { time: 11000, coordinates: [-179, 2] };
+  const trail = flightTrail([latest, previous, latest], latest.time);
+  assert.equal(trail.length, 2);
+  assert.deepEqual(positionAt({ trail }, 6000), [-180, 1]);
+});
 
-test('el acceso al perihelio enfoca la distancia mínima de la órbita del modelo',()=>{
-  const date=new Date('2026-12-07T12:00:00Z')
-  for(const id of ['Halley','Churyumov']){
-    const closest=modeledPerihelion(id,date)
-    const body=minorBodies[id]
-    assert.ok(Math.abs(+date-closest)<=body.period*86400000/2)
-    assert.ok(Math.abs(physical(id,closest).Length()-body.a*(1-body.e))<1e-7)
+test("el acceso al perihelio enfoca la distancia mínima de la órbita del modelo", () => {
+  const date = new Date("2026-12-07T12:00:00Z");
+  for (const id of ["Halley", "Churyumov"]) {
+    const closest = modeledPerihelion(id, date);
+    const body = minorBodies[id];
+    assert.ok(Math.abs(+date - closest) <= (body.period * 86400000) / 2);
+    assert.ok(
+      Math.abs(physical(id, closest).Length() - body.a * (1 - body.e)) < 1e-7,
+    );
   }
-})
+});

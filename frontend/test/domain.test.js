@@ -30,6 +30,15 @@ import {
   globeCountries,
   viewportBox,
 } from "../src/services/observation.js";
+import {
+  mmiRoman,
+  mmiColor,
+  pagerLabel,
+  formatPopulation,
+  cityLabel,
+  sequenceSummary,
+  dayBars,
+} from "../src/services/quake.js";
 import { latestRequest } from "../src/services/api.js";
 import { subsolarPoint, equatorialToGlobe } from "../src/services/sun.js";
 import { Vector3 } from "three";
@@ -395,4 +404,30 @@ test("el acceso al perihelio enfoca la distancia mínima de la órbita del model
       Math.abs(physical(id, closest).Length() - body.a * (1 - body.e)) < 1e-7,
     );
   }
+});
+
+test("ficha sísmica: escalas, etiquetas y resumen de la secuencia", () => {
+  assert.equal(mmiRoman(7.84), "VIII");
+  assert.equal(mmiRoman(0.2), "I");
+  assert.equal(mmiRoman(12), "X");
+  assert.equal(mmiColor(6), "#ffff00");
+  assert.match(pagerLabel("orange"), /Naranja/);
+  assert.equal(pagerLabel("ninguna"), "");
+  assert.equal(formatPopulation(163000), "163.000 hab.");
+  assert.equal(formatPopulation(2500000), "2,5 M hab.");
+  assert.equal(formatPopulation(null), "");
+  assert.equal(
+    cityLabel({ distance_km: 12, direction: "NE" }),
+    "12 km al noreste de",
+  );
+  assert.equal(
+    sequenceSummary({
+      radius_km: 150,
+      after: { count: 1 },
+      before: { count: 0 },
+    }),
+    "1 réplica en los 7 días siguientes y sin sismos previos en los 30 días anteriores (radio de 150 km).",
+  );
+  assert.deepEqual(dayBars([0, 4, 2]), [0, 1, 0.5]);
+  assert.deepEqual(dayBars([0, 0]), [0, 0]);
 });

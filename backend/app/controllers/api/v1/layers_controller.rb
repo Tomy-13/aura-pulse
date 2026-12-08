@@ -32,6 +32,7 @@ class Api::V1::LayersController < ApplicationController
     render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
   end
   %i[weather iss aircraft imagery].each do |action|
+  %i[weather iss aircraft imagery flight].each do |action|
     define_method(action) do
       body = EarthLayers.new(params).public_send(action)
       render json: body, status: body.dig(:meta,:status) == "unavailable" ? :service_unavailable : :ok

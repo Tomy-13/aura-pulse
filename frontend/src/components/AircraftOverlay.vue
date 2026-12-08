@@ -1,7 +1,12 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from "vue";
 import { Vector3 } from "three";
-import { positionAt } from "../services/aircraft.js";
+import {
+  positionAt,
+  altitudeColor,
+  flightLabel,
+  isEmergency,
+} from "../services/aircraft.js";
 const props = defineProps({
   globe: [Function, Object],
   flights: Array,
@@ -59,7 +64,12 @@ function drawFlight(f, stamp) {
     started = true;
   }
   if (started) ctx.lineTo(...p);
-  ctx.strokeStyle = selected ? "#fff0ac" : "rgba(112,240,220,.77)";
+  const emergency = isEmergency(f);
+  ctx.strokeStyle = emergency
+    ? "#ff6b6b"
+    : selected
+      ? "#fff0ac"
+      : altitudeColor(f.altitude_m, 0.8);
   ctx.lineWidth = selected ? 2.3 : 1.25;
   ctx.stroke();
   const bearing = f.heading_deg * rad;
@@ -78,16 +88,23 @@ function drawFlight(f, stamp) {
   ctx.lineWidth = 1.65;
   ctx.lineJoin = "round";
   ctx.stroke(silhouette);
-  ctx.fillStyle = selected ? "#ffe89f" : "#a6fff0";
+  ctx.fillStyle = emergency
+    ? "#ff8585"
+    : selected
+      ? "#ffe89f"
+      : altitudeColor(f.altitude_m);
   ctx.fill(silhouette);
   ctx.restore();
   targets.push({ id: f.id, x: p[0], y: p[1] });
-  if (selected) {
-    ctx.font = "600 12px Barlow, sans-serif";
-    ctx.fillStyle = "#10101de8";
-    ctx.fillRect(p[0] + 10, p[1] - 17, 58, 17);
-    ctx.fillStyle = "#ffe9ae";
-    ctx.fillText(f.id, p[0] + 14, p[1] - 5);
+  const tag = flightLabel(f);
+  // Con pocos aviones a la vista se rotulan todos; con muchos, solo el seleccionado.
+  if (selected || (props.flights.length <= 24 && f.callsign)) {
+    ctx.font = (selected ? "600 12px" : "500 11px") + " Barlow, sans-serif";
+    const w = ctx.measureText(tag).width + 10;
+    ctx.fillStyle = selected ? "#10101de8" : "#10101d99";
+    ctx.fillRect(p[0] + 10, p[1] - 17, w, 17);
+    ctx.fillStyle = selected ? "#ffe9ae" : "#d6e8ee";
+    ctx.fillText(tag, p[0] + 15, p[1] - 5);
   }
 }
 function frame(stamp) {
@@ -158,7 +175,7 @@ onBeforeUnmount(() => {
   <canvas
     ref="canvas"
     class="aircraft-overlay"
-    aria-label="Aviones simulados con rumbo y recorrido"
+    aria-label="Aviones con rumbo, altitud y recorrido"
   ></canvas>
 </template>
 <style scoped>

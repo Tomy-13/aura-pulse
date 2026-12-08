@@ -2,7 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { AstroTime } from "astronomy-engine";
-import { flightTrail, positionAt } from "../src/services/aircraft.js";
+import {
+  flightTrail,
+  positionAt,
+  altitudeColor,
+  fleetSummary,
+  verticalTrend,
+  cardinal,
+  flightLabel,
+  isEmergency,
+} from "../src/services/aircraft.js";
 import {
   smallEcliptic,
   minorBodies,
@@ -10,6 +19,7 @@ import {
   physical,
   visual,
   trajectory,
+  focusTrail,
   bodies,
   bodyRadius,
   place,
@@ -17,11 +27,15 @@ import {
   AU_KM,
 } from "../src/services/solar.js";
 import { apparentRadius, beaconAlpha } from "../src/services/bodyBeacons.js";
+import { dataAlpha, noDataGlsl } from "../src/services/nasaImagery.js";
 import {
   recordFor,
   orbitPosition,
   orbitTrack,
   nextPass,
+  orbitTracks,
+  footprint,
+  telemetry,
 } from "../src/services/orbit.js";
 import {
   readObservation,
@@ -374,6 +388,43 @@ test("EEI estimada y paso geométrico dentro de la ventana", () => {
   );
 });
 
+test("telemetría de la EEI: periodo, altitud, huella y fracción en sombra", () => {
+  const record = recordFor({
+    OBJECT_NAME: "ISS DEMO",
+    NORAD_CAT_ID: "25544",
+    EPOCH: "2026-12-07T12:00:00",
+    MEAN_MOTION: 15.49,
+    ECCENTRICITY: 0.0005,
+    INCLINATION: 51.64,
+    RA_OF_ASC_NODE: 104.2,
+    ARG_OF_PERICENTER: 54.5,
+    MEAN_ANOMALY: 61.3,
+    MEAN_MOTION_DOT: 0.00013,
+    MEAN_MOTION_DDOT: 0,
+    BSTAR: 0.00022,
+  });
+  const date = new Date("2026-12-07T12:00:00Z"),
+    t = telemetry(record, date, { lat: -33.45, lng: -70.66 });
+  // SGP4 recupera el movimiento medio de Brouwer: difiere unas milésimas del valor del OMM.
+  assert.ok(Math.abs(t.periodMin - 1440 / 15.49) < 0.05);
+  assert.ok(t.speedKmh > 27000 && t.speedKmh < 28000);
+  assert.ok(t.perigeeKm < t.km && t.km < t.apogeeKm + 5);
+  assert.ok(t.elevationDeg >= -90 && t.elevationDeg <= 90);
+  // La huella llega al horizonte: ángulo central = acos(R / (R + h)).
+  const f = footprint(t.lat, t.lng, t.km);
+  assert.ok(f.radiusKm > 2000 && f.radiusKm < 2600);
+  assert.equal(f.coords.length, 73);
+  // Una órbita completa pasa entre 30 % y 40 % del tiempo en sombra.
+  let dark = 0;
+  const minutes = Math.round(t.periodMin);
+  for (let m = 0; m < minutes; m++)
+    if (!telemetry(record, new Date(+date + m * 60000)).sunlit) dark++;
+  assert.ok(dark / minutes > 0.25 && dark / minutes < 0.42, String(dark));
+  const tracks = orbitTracks(record, date);
+  assert.equal(tracks.past.length, 46);
+  assert.equal(tracks.future.length, 93);
+});
+
 test("vectores eclípticos de cuatro cuerpos menores frente a JPL Horizons en su época", () => {
   const vectors = JSON.parse(
     fs.readFileSync(
@@ -430,4 +481,113 @@ test("ficha sísmica: escalas, etiquetas y resumen de la secuencia", () => {
   );
   assert.deepEqual(dayBars([0, 4, 2]), [0, 1, 0.5]);
   assert.deepEqual(dayBars([0, 0]), [0, 0]);
+test("color por altitud, resumen de flota y datos de vuelo", () => {
+  assert.equal(altitudeColor(0), "rgb(255,176,64)");
+  assert.equal(altitudeColor(12000), "rgb(170,140,255)");
+  assert.equal(altitudeColor(99999), altitudeColor(12000));
+  assert.equal(altitudeColor(-50), altitudeColor(0));
+  assert.match(altitudeColor(6000, 0.5), /^rgba\(110,235,160,0\.5\)$/);
+  assert.equal(verticalTrend(1500), "asciende");
+  assert.equal(verticalTrend(-900), "desciende");
+  assert.equal(verticalTrend(40), "en crucero");
+  assert.equal(verticalTrend(undefined), "");
+  assert.equal(cardinal(0), "N");
+  assert.equal(cardinal(200), "S");
+  assert.equal(cardinal(359), "N");
+  const fleet = [
+    { id: "e48d3e", callsign: "LAN800", altitude_m: 11000, speed_kmh: 890 },
+    { id: "abcdef", altitude_m: 3000, speed_kmh: 460, squawk: "7700" },
+    { id: "SIM-001", altitude_m: 8000 },
+  ];
+  const summary = fleetSummary(fleet);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.highest.id, "e48d3e");
+  assert.equal(summary.fastest.id, "e48d3e");
+  assert.equal(summary.averageAltitude, 7333);
+  assert.deepEqual(
+    summary.emergencies.map((f) => f.id),
+    ["abcdef"],
+  );
+  assert.equal(fleetSummary([]), null);
+  assert.equal(flightLabel(fleet[0]), "LAN800");
+  assert.equal(flightLabel(fleet[1]), "ABCDEF");
+  assert.equal(isEmergency({ emergency: "general" }), true);
+  assert.equal(isEmergency({ squawk: "1200" }), false);
+test("la imagen NASA trata el negro puro como ausencia de datos", () => {
+  // Negro de MODIS y su ruido JPEG: transparente, deja ver el mapa base.
+  assert.equal(dataAlpha(0, 0, 0), 0);
+  assert.equal(dataAlpha(3, 2, 3), 0);
+  // El océano oscuro y la tierra real se conservan.
+  assert.equal(dataAlpha(0, 18, 40), 1);
+  assert.equal(dataAlpha(120, 90, 60), 1);
+  // La transición es monótona.
+  const ramp = [4, 6, 8, 10, 12].map((v) => dataAlpha(v, 0, 0));
+  assert.ok(ramp.every((a, i) => i === 0 || a >= ramp[i - 1]));
+  assert.match(noDataGlsl(), /smoothstep\(0\.00\d+, 0\.0\d+, auraPeak\)/);
+// Distancia mínima de un punto a una polilínea (en las unidades de la escena).
+function distanceToPolyline(point, vertices) {
+  let best = Infinity;
+  for (let i = 1; i < vertices.length; i++) {
+    const a = vertices[i - 1],
+      b = vertices[i];
+    const ab = b.map((n, j) => n - a[j]),
+      ap = point.map((n, j) => n - a[j]);
+    const len = ab.reduce((sum, n) => sum + n * n, 0);
+    const t = len
+      ? Math.min(
+          1,
+          Math.max(0, ap.reduce((sum, n, j) => sum + n * ab[j], 0) / len),
+        )
+      : 0;
+    best = Math.min(best, Math.hypot(...ap.map((n, j) => n - t * ab[j])));
+  }
+  return best;
+}
+test("a escala real el cuerpo permanece sobre su tramo denso de órbita", () => {
+  const date = new Date("2026-12-07T12:00:00Z");
+  for (const id of [
+    "Mercury",
+    "Earth",
+    "Neptune",
+    "Moon",
+    "Churyumov",
+    "Halley",
+  ]) {
+    const trail = focusTrail(id, date, "real");
+    const origin = trail.anchor || place("Earth", date, "real");
+    const vertices = trail.points.map((p) => p.map((n, j) => n + origin[j]));
+    assert.equal(trail.points.length, 241);
+    // En cualquier instante dentro de la ventana el cuerpo queda a menos de un radio de la línea.
+    for (const fraction of [0, 0.2, -0.3]) {
+      const t = new Date(+date + fraction * trail.halfSpanMs);
+      const here =
+        id === "Moon"
+          ? place(id, t, "real").map(
+              (n, j) =>
+                n -
+                place("Earth", t, "real")[j] +
+                place("Earth", date, "real")[j],
+            )
+          : place(id, t, "real");
+      const gap = distanceToPolyline(here, vertices);
+      assert.ok(
+        gap < bodyRadius(id, "real"),
+        `${id}: ${gap} UA fuera de la línea`,
+      );
+    }
+  }
+  assert.equal(focusTrail("Sun", date, "real"), null);
+});
+test("la órbita general de un cometa se cierra y pasa por el perihelio", () => {
+  const date = new Date("2026-12-07T12:00:00Z");
+  for (const id of ["Halley", "Churyumov"]) {
+    const orbit = trajectory(id, date, "real");
+    assert.equal(orbit.length, 1025);
+    assert.ok(
+      Math.hypot(...orbit[0].map((n, j) => n - orbit.at(-1)[j])) < 1e-9,
+    );
+    const nearest = Math.min(...orbit.map((p) => Math.hypot(...p)));
+    const b = minorBodies[id];
+    assert.ok(Math.abs(nearest - b.a * (1 - b.e)) < 0.01, id);
+  }
 });

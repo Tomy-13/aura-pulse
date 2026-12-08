@@ -8,6 +8,13 @@ import {
   onBeforeUnmount,
 } from "vue";
 import { api, latestRequest } from "../services/api.js";
+import {
+  altitudeBands,
+  altitudeColor,
+  fleetSummary,
+  flightLabel,
+  toFeet,
+} from "../services/aircraft.js";
 const props = defineProps({
   obs: Object,
   fleet: Array,
@@ -31,6 +38,12 @@ for (const k of ["weather", "imagery", "iss"]) {
 const weather = responses.weather,
   iss = responses.iss,
   imagery = responses.imagery;
+const liveFleet = computed(() => props.aviationMeta?.mode === "live"),
+  fleetStats = computed(() => fleetSummary(props.fleet || [])),
+  legend =
+    "linear-gradient(90deg," +
+    altitudeBands.map((m) => altitudeColor(m)).join(",") +
+    ")";
 const lat = ref(props.obs.siteLat),
   lng = ref(props.obs.siteLng);
 watch(
@@ -177,6 +190,12 @@ const status = (k) =>
     unavailable: "Indisponible",
   }[responses[k].value?.meta.status] ||
   "Cargando…";
+const aviationStatus = computed(
+  () =>
+    ({ fresh: "Actualizado", stale: "Desactualizado" })[
+      props.aviationMeta?.status
+    ] || "Sin datos",
+);
 let tick;
 onMounted(() => {
   let ticks = 0;
@@ -361,14 +380,77 @@ onBeforeUnmount(() => {
         ><small>Consulta {{ local(iss.meta.fetched_at) }}</small></template
       >
     </section>
-    <section v-if="active('aircraft')">
-      <h2>Aviones · Simulación</h2>
+    <section v-if="active('aircraft')" class="aviation">
+      <h2>Aviones · {{ liveFleet ? "En vivo" : "Simulación" }}</h2>
       <p v-if="aviationError" role="status">{{ aviationError }}</p>
       <template v-if="aviationMeta">
-        <small
-          >{{ fleet.length }} vuelos en la región ·
+        <small v-if="liveFleet"
+          >ADS-B comunitario ·
+          <a href="https://adsb.fi" target="_blank" rel="noopener">{{
+            aviationMeta.source
+          }}</a>
+          · {{ aviationStatus }}</small
+        >
+        <small v-else
+          >Sin tráfico real disponible ·
           {{ local(aviationMeta.simulated_at) }} · hora local</small
         >
+        <small
+          >{{ fleet.length }} vuelos en la región{{
+            liveFleet ? " · actualiza cada 10 s" : ""
+          }}</small
+        >
+        <p v-if="aviationMeta.partial" role="status">
+          Región muy amplia: solo se ve el tráfico del centro. Acércate para
+          verlo completo.
+        </p>
+        <dl v-if="fleetStats" class="fleet-stats">
+          <dt>Altitud media</dt>
+          <dd>
+            {{ fleetStats.averageAltitude.toLocaleString("es-CL") }} m ·
+            {{ toFeet(fleetStats.averageAltitude).toLocaleString("es-CL") }} ft
+          </dd>
+          <dt>Más alto</dt>
+          <dd>
+            <button
+              class="link"
+              @click="$emit('flight', fleetStats.highest.id)"
+            >
+              {{ flightLabel(fleetStats.highest) }}
+            </button>
+            · {{ fleetStats.highest.altitude_m.toLocaleString("es-CL") }} m
+          </dd>
+          <template v-if="fleetStats.fastest">
+            <dt>Más rápido</dt>
+            <dd>
+              <button
+                class="link"
+                @click="$emit('flight', fleetStats.fastest.id)"
+              >
+                {{ flightLabel(fleetStats.fastest) }}
+              </button>
+              · {{ fleetStats.fastest.speed_kmh.toLocaleString("es-CL") }} km/h
+            </dd>
+          </template>
+          <template v-if="fleetStats.emergencies.length">
+            <dt>Emergencias</dt>
+            <dd class="alert">
+              <button
+                v-for="f in fleetStats.emergencies"
+                :key="f.id"
+                class="link"
+                @click="$emit('flight', f.id)"
+              >
+                {{ flightLabel(f) }}
+              </button>
+            </dd>
+          </template>
+        </dl>
+        <div class="altitude-legend" aria-label="Color según altitud">
+          <i :style="{ background: legend }"></i>
+          <span>0</span><span>3</span><span>6</span><span>9</span
+          ><span>12+ km</span>
+        </div>
         <label v-if="fleet.length"
           >Seleccionar vuelo<select
             :value="flight"
@@ -376,12 +458,16 @@ onBeforeUnmount(() => {
           >
             <option value="">Elegir avión</option>
             <option v-for="f in fleet" :key="f.id" :value="f.id">
-              {{ f.id }} · {{ f.heading_deg.toFixed(0) }}° ·
-              {{ f.altitude_m }} m
+              {{ flightLabel(f) }}{{ f.type ? " · " + f.type : "" }} ·
+              {{ (f.altitude_m / 1000).toFixed(1) }} km
             </option>
           </select></label
         >
-        <small class="trail-key">Estela de hasta 45 minutos simulados</small>
+        <small class="trail-key">{{
+          liveFleet
+            ? "Estela desde que el vuelo entró en tu vista (hasta 45 minutos)"
+            : "Estela de hasta 45 minutos simulados"
+        }}</small>
         <button
           v-if="fleet.some((f) => f.id === flight)"
           @click="$emit('focusFlight')"
@@ -394,6 +480,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .telemetry {
+.fleet-stats {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 2px 10px;
@@ -404,8 +491,39 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 .telemetry dd {
+.fleet-stats dt {
+  color: var(--muted);
+}
+.fleet-stats dd {
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.fleet-stats dd.alert {
+  color: #ff9d9d;
+}
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #9fd9d0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.altitude-legend {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0.5rem 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.altitude-legend i {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 3px;
+  margin-bottom: 2px;
+}
+.altitude-legend span:last-child {
+  text-align: right;
 }
 </style>

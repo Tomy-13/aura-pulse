@@ -28,7 +28,9 @@ export function readObservation(search) {
         : num("mag", 4.5, -10, 12),
     from: date("from"),
     to: date("to"),
-    flight: /^SIM-\d{3}$/.test(p.get("flight") || "") ? p.get("flight") : "",
+    flight: /^(SIM-\d{3}|[0-9a-f]{6})$/.test(p.get("flight") || "")
+      ? p.get("flight")
+      : "",
     event: p.get("event") || "",
     rotating: p.get("rotate") !== "0",
     imageDate: date("imageDate").slice(0, 10),

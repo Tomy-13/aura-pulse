@@ -11,7 +11,7 @@ module SimulatedAircraft
       lng = (center_lng + 2*Math.cos(angle) + 540)%360-180
       inside = west <= east ? lng.between?(west,east) : lng >= west || lng <= east
       next unless inside && lat.between?(south,north)
-      { id: format("SIM-%03d",i+1), coordinates: [lng,lat], heading_deg: (Math.atan2(-Math.sin(angle)*Math.cos(lat*Math::PI/180),Math.cos(angle))*180/Math::PI+360)%360, altitude_m: 8700 + i%12*150, at: time }
+      { id: format("SIM-%03d",i+1), coordinates: [lng,lat], heading_deg: (Math.atan2(-Math.sin(angle)*Math.cos(lat*Math::PI/180),Math.cos(angle))*180/Math::PI+360)%360, altitude_m: 8700 + i%12*150, at: time, source: "simulated" }
     end
   end
 end

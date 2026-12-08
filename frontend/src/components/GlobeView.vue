@@ -4,6 +4,7 @@ import { addCelestialSky } from "../services/celestialSky.js";
 import { equatorialToGlobe } from "../services/sun.js";
 import { addEarthquakeMarkers } from "../services/earthquakeMarkers.js";
 import { addEarthSurface } from "../services/earthSurface.js";
+import { addImageryBlend, compositeOverBase } from "../services/nasaImagery.js";
 import { bleedCanvas, bleedFov } from "../services/bleed.js";
 // Campo de visión por defecto de globe.gl, que define el encuadre de cada altitud.
 const GLOBE_FOV = 50;
@@ -41,6 +42,8 @@ const ready = shallowRef(null);
 let sky,
   epicenters,
   surface,
+  blend,
+  compositeUrl = null,
   globe,
   resize,
   timer,
@@ -108,7 +111,18 @@ async function loadImagery() {
   const d = props.imagery;
   if (!d) return;
   if (d.demo_texture) {
-    globe.globeImageUrl(d.demo_texture);
+    // La captura trae negro donde no hay datos: se compone sobre el mapa base.
+    const url = await compositeOverBase(
+      "/maps/earth.jpg",
+      d.demo_texture,
+    ).catch(() => null);
+    if (!live || generation !== imageGeneration) {
+      if (url) URL.revokeObjectURL(url);
+      return;
+    }
+    if (compositeUrl) URL.revokeObjectURL(compositeUrl);
+    compositeUrl = url;
+    globe.globeImageUrl(url || d.demo_texture);
     return;
   }
   const tile = (x, y, z) =>
@@ -219,6 +233,7 @@ onMounted(() => {
     const { lat, lng, altitude } = props.observation;
     go({ lat, lng, altitude }, 0);
     surface = addEarthSurface(globe);
+    blend = addImageryBlend(globe);
     if (props.time) surface.setTime(props.time);
     sky = addCelestialSky(globe.scene(), {
       pixelRatio: globe.renderer().getPixelRatio(),
@@ -244,6 +259,8 @@ onBeforeUnmount(() => {
   sky?.dispose();
   epicenters?.dispose();
   surface?.dispose();
+  blend?.dispose();
+  if (compositeUrl) URL.revokeObjectURL(compositeUrl);
   for (const material of Object.values(caps)) material.dispose();
   resize?.();
   clearTimeout(timer);

@@ -119,6 +119,65 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     end
   end
 
+  LIVE_AIRCRAFT = { "ac" => [
+    { "hex" => "e48d3e", "flight" => "LAN800  ", "r" => "CC-BGA", "t" => "B789", "desc" => "BOEING 787-9", "lat" => -33.4, "lon" => -70.7,
+      "alt_baro" => 37000, "gs" => 480.5, "track" => 201.3, "baro_rate" => -64, "squawk" => "1234", "emergency" => "none", "seen_pos" => 1.5 },
+    { "hex" => "e48d3f", "flight" => "TAXI1", "lat" => -33.5, "lon" => -70.5, "alt_baro" => "ground", "gs" => 3 },
+    { "hex" => "abcdef", "lat" => 10, "lon" => 10, "alt_baro" => 9000, "track" => 90 },
+    { "hex" => "bad", "lat" => -33.5, "lon" => -70.5, "alt_baro" => 9000, "track" => 90 }
+  ] }.freeze
+
+  test "los aviones en vivo se normalizan, descartan los que están en tierra y se recortan a la región" do
+    urls = []
+    with_http(->(url, **) { urls << url; LIVE_AIRCRAFT.to_json }) do
+      get "/api/v1/layers/aircraft", params: {bbox: "-75,-38,-68,-30"}
+    end
+    assert_response :success
+    assert_equal "live", response.parsed_body.dig("meta", "mode")
+    assert_equal "adsb.fi", response.parsed_body.dig("meta", "source")
+    assert_includes urls.first, "opendata.adsb.fi/api/v2/lat/"
+    plane = response.parsed_body.fetch("data").sole
+    assert_equal({ "id" => "e48d3e", "callsign" => "LAN800", "registration" => "CC-BGA", "type" => "B789", "altitude_m" => 11278, "speed_kmh" => 890,
+                   "heading_deg" => 201.3, "vertical_rate_fpm" => -64, "squawk" => "1234" }, plane.slice("id", "callsign", "registration", "type", "altitude_m", "speed_kmh", "heading_deg", "vertical_rate_fpm", "squawk"))
+    assert_nil plane["emergency"]
+    assert_equal "live", plane["source"]
+  end
+
+  test "si el primer proveedor de aviones falla se consulta el segundo" do
+    with_http(->(url, **) { raise ProviderHttp::ResponseError, "HTTP 502" if url.include?("adsb.fi"); LIVE_AIRCRAFT.to_json }) do
+      get "/api/v1/layers/aircraft", params: {bbox: "-75,-38,-68,-30"}
+    end
+    assert_equal "adsb.lol", response.parsed_body.dig("meta", "source")
+    assert_equal "live", response.parsed_body.dig("meta", "mode")
+  end
+
+  test "la ficha del avión combina modelo y ruta y rechaza identificadores inválidos" do
+    replies = {
+      "aircraft/e48d3e" => { "response" => { "aircraft" => { "type" => "787-9", "manufacturer" => "Boeing", "registration" => "CC-BGA", "url_photo_thumbnail" => nil } } },
+      "callsign/LAN800" => { "response" => { "flightroute" => { "callsign" => "LAN800", "airline" => { "name" => "LATAM" },
+                             "origin" => { "iata_code" => "SCL" }, "destination" => { "iata_code" => "MAD" } } } }
+    }
+    with_http(->(url, **) { replies.fetch(url.delete_prefix("https://api.adsbdb.com/v0/")).to_json }) do
+      get "/api/v1/layers/aircraft/E48D3E", params: {callsign: "lan800"}
+    end
+    assert_response :success
+    assert_equal "Boeing", response.parsed_body.dig("data", "aircraft", "manufacturer")
+    assert_equal ["SCL", "MAD"], response.parsed_body.dig("data", "route").values_at("origin", "destination").pluck("iata_code")
+    get "/api/v1/layers/aircraft/zzz"
+    assert_response :bad_request
+    get "/api/v1/layers/aircraft/e48d3e", params: {callsign: "../x"}
+    assert_response :bad_request
+  end
+
+  test "un avión desconocido para adsbdb no rompe la ficha" do
+    with_http(->(*, **) { raise ProviderHttp::ResponseError, "HTTP 404" }) do
+      get "/api/v1/layers/aircraft/e48d3e", params: {callsign: "LAN800"}
+    end
+    assert_response :service_unavailable
+    assert_equal "unavailable", response.parsed_body.dig("meta", "status")
+    assert_nil response.parsed_body.dig("data", "aircraft")
+  end
+
   test "la captura anterior conserva su fecha y USGS mantiene la última sincronización al fallar" do
     ProviderSnapshot.create!(key: "gibs:terra", fetched_at: @now, payload: {
       intervals: [["2026-12-01", "2026-12-03"]], matrix: "GoogleMapsCompatible_Level9"
@@ -131,6 +190,16 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
       assert_raises(Net::ReadTimeout) { UsgsSyncService.call }
       assert_equal "stale", query(country: "CHL").dig("meta", "status")
     end
+  end
+
+  test "la imagen NASA no sirve el mosaico del día en curso porque aún está incompleto" do
+    ProviderSnapshot.create!(key: "gibs:terra", fetched_at: @now, payload: {
+      intervals: [["2026-11-01", "2026-12-07"]], matrix: "GoogleMapsCompatible_Level9"
+    })
+    get "/api/v1/layers/imagery", params: {date: "2026-12-07"}
+    assert_equal "2026-12-06", response.parsed_body.dig("data", "served_date")
+    get "/api/v1/layers/imagery", params: {date: "2026-12-02"}
+    assert_equal "2026-12-02", response.parsed_body.dig("data", "served_date")
   end
 
   test "el mapa mensual contiene todos los epicentros incluso con magnitud desconocida" do

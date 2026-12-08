@@ -18,6 +18,7 @@ import {
   AU_KM,
 } from "../src/services/solar.js";
 import { apparentRadius, beaconAlpha } from "../src/services/bodyBeacons.js";
+import { dataAlpha, noDataGlsl } from "../src/services/nasaImagery.js";
 import {
   recordFor,
   orbitPosition,
@@ -398,6 +399,17 @@ test("el acceso al perihelio enfoca la distancia mínima de la órbita del model
   }
 });
 
+test("la imagen NASA trata el negro puro como ausencia de datos", () => {
+  // Negro de MODIS y su ruido JPEG: transparente, deja ver el mapa base.
+  assert.equal(dataAlpha(0, 0, 0), 0);
+  assert.equal(dataAlpha(3, 2, 3), 0);
+  // El océano oscuro y la tierra real se conservan.
+  assert.equal(dataAlpha(0, 18, 40), 1);
+  assert.equal(dataAlpha(120, 90, 60), 1);
+  // La transición es monótona.
+  const ramp = [4, 6, 8, 10, 12].map((v) => dataAlpha(v, 0, 0));
+  assert.ok(ramp.every((a, i) => i === 0 || a >= ramp[i - 1]));
+  assert.match(noDataGlsl(), /smoothstep\(0\.00\d+, 0\.0\d+, auraPeak\)/);
 // Distancia mínima de un punto a una polilínea (en las unidades de la escena).
 function distanceToPolyline(point, vertices) {
   let best = Infinity;

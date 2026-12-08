@@ -22,6 +22,9 @@ import {
   orbitPosition,
   orbitTrack,
   nextPass,
+  orbitTracks,
+  footprint,
+  telemetry,
 } from "../src/services/orbit.js";
 import {
   readObservation,
@@ -363,6 +366,43 @@ test("EEI estimada y paso geométrico dentro de la ventana", () => {
     Date.parse(pass.time) >= +date &&
       Date.parse(pass.time) <= +date + 48 * 3600000,
   );
+});
+
+test("telemetría de la EEI: periodo, altitud, huella y fracción en sombra", () => {
+  const record = recordFor({
+    OBJECT_NAME: "ISS DEMO",
+    NORAD_CAT_ID: "25544",
+    EPOCH: "2026-12-07T12:00:00",
+    MEAN_MOTION: 15.49,
+    ECCENTRICITY: 0.0005,
+    INCLINATION: 51.64,
+    RA_OF_ASC_NODE: 104.2,
+    ARG_OF_PERICENTER: 54.5,
+    MEAN_ANOMALY: 61.3,
+    MEAN_MOTION_DOT: 0.00013,
+    MEAN_MOTION_DDOT: 0,
+    BSTAR: 0.00022,
+  });
+  const date = new Date("2026-12-07T12:00:00Z"),
+    t = telemetry(record, date, { lat: -33.45, lng: -70.66 });
+  // SGP4 recupera el movimiento medio de Brouwer: difiere unas milésimas del valor del OMM.
+  assert.ok(Math.abs(t.periodMin - 1440 / 15.49) < 0.05);
+  assert.ok(t.speedKmh > 27000 && t.speedKmh < 28000);
+  assert.ok(t.perigeeKm < t.km && t.km < t.apogeeKm + 5);
+  assert.ok(t.elevationDeg >= -90 && t.elevationDeg <= 90);
+  // La huella llega al horizonte: ángulo central = acos(R / (R + h)).
+  const f = footprint(t.lat, t.lng, t.km);
+  assert.ok(f.radiusKm > 2000 && f.radiusKm < 2600);
+  assert.equal(f.coords.length, 73);
+  // Una órbita completa pasa entre 30 % y 40 % del tiempo en sombra.
+  let dark = 0;
+  const minutes = Math.round(t.periodMin);
+  for (let m = 0; m < minutes; m++)
+    if (!telemetry(record, new Date(+date + m * 60000)).sunlit) dark++;
+  assert.ok(dark / minutes > 0.25 && dark / minutes < 0.42, String(dark));
+  const tracks = orbitTracks(record, date);
+  assert.equal(tracks.past.length, 46);
+  assert.equal(tracks.future.length, 93);
 });
 
 test("vectores eclípticos de cuatro cuerpos menores frente a JPL Horizons en su época", () => {

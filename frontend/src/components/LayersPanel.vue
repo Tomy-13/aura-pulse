@@ -60,7 +60,7 @@ const date = computed(
 );
 const orbit = shallowRef(),
   record = shallowRef(),
-  track = shallowRef([]),
+  track = shallowRef(null),
   pass = ref(null),
   failedImage = ref(false);
 watch(
@@ -100,7 +100,7 @@ watch(
 );
 watch(iss, async (v) => {
   record.value = null;
-  track.value = [];
+  track.value = null;
   if (!v?.data) return;
   const module = await import("../services/orbit.js");
   if (iss.value !== v) return;
@@ -109,7 +109,7 @@ watch(iss, async (v) => {
 });
 function calculateTrack() {
   if (record.value)
-    track.value = orbit.value.orbitTrack(record.value, displayTime());
+    track.value = orbit.value.orbitTracks(record.value, displayTime());
 }
 function calculatePass() {
   pass.value = record.value
@@ -125,23 +125,45 @@ watch([record, () => props.obs.siteLat, () => props.obs.siteLng], () => {
   calculatePass();
   calculateTrack();
 });
+const issNow = computed(() =>
+  record.value
+    ? orbit.value.telemetry(record.value, displayTime(), {
+        lat: props.obs.siteLat,
+        lng: props.obs.siteLng,
+      })
+    : null,
+);
 const frame = computed(() => {
-  const points = [];
-  if (record.value) {
-    const p = orbit.value.orbitPosition(record.value, displayTime());
-    if (p)
-      points.push({
-        coordinates: [p.lng, p.lat],
-        kind: "iss",
-        label: "EEI · posición estimada",
-        color: "#f7e2a0",
-        radius: 0.65,
-        altitude: p.km / 6371,
-      });
+  const points = [],
+    tracks = [],
+    t = issNow.value;
+  if (t) {
+    points.push({
+      coordinates: [t.lng, t.lat],
+      kind: "iss",
+      label: "EEI · posición estimada",
+      color: t.sunlit ? "#f7e2a0" : "#8aa3d6",
+      radius: 0.65,
+      altitude: t.km / 6371,
+    });
+    // El círculo de visibilidad marca dónde la estación está sobre el horizonte.
+    tracks.push({
+      coords: orbit.value.footprint(t.lat, t.lng, t.km).coords,
+      color: "#f7e2a0aa",
+      stroke: 0.3,
+    });
+  }
+  if (track.value) {
+    tracks.push({
+      coords: track.value.past,
+      color: "#b6e7ef55",
+      stroke: 0.4,
+    });
+    tracks.push({ coords: track.value.future });
   }
   return {
     points,
-    tracks: track.value.length ? [{ coords: track.value }] : [],
+    tracks,
     imagery: failedImage.value ? null : imagery.value?.data || null,
   };
 });
@@ -286,6 +308,55 @@ onBeforeUnmount(() => {
           {{ pass?.ongoing ? "Paso en curso" : "Próximo paso a 10°" }} ·
           {{ pass ? local(pass.time) : "Sin paso en 48 h" }}
         </p>
+        <dl v-if="issNow" class="telemetry">
+          <dt>Iluminación</dt>
+          <dd>
+            {{ issNow.sunlit ? "Bajo el Sol" : "En la sombra de la Tierra" }}
+          </dd>
+          <dt>Posición</dt>
+          <dd>
+            {{ Math.abs(issNow.lat).toFixed(2) }}°{{
+              issNow.lat < 0 ? "S" : "N"
+            }}
+            {{ Math.abs(issNow.lng).toFixed(2) }}°{{
+              issNow.lng < 0 ? "O" : "E"
+            }}
+          </dd>
+          <dt>Altitud</dt>
+          <dd>{{ issNow.km.toFixed(0) }} km</dd>
+          <dt>Velocidad</dt>
+          <dd>
+            {{ Math.round(issNow.speedKmh).toLocaleString("es-CL") }} km/h ·
+            {{ (issNow.speedKmh / 3600).toFixed(2) }} km/s
+          </dd>
+          <dt>Periodo</dt>
+          <dd>{{ issNow.periodMin.toFixed(1) }} min</dd>
+          <dt>Inclinación</dt>
+          <dd>{{ issNow.inclinationDeg.toFixed(2) }}°</dd>
+          <dt>Perigeo / apogeo</dt>
+          <dd>
+            {{ issNow.perigeeKm.toFixed(0) }} /
+            {{ issNow.apogeeKm.toFixed(0) }} km
+          </dd>
+          <dt>Desde tu sitio</dt>
+          <dd>
+            {{
+              issNow.elevationDeg > 0
+                ? "Sobre el horizonte · " +
+                  issNow.elevationDeg.toFixed(0) +
+                  "° de elevación"
+                : "Bajo el horizonte · " +
+                  Math.abs(issNow.elevationDeg).toFixed(0) +
+                  "°"
+            }}
+          </dd>
+          <dt>Distancia</dt>
+          <dd>{{ Math.round(issNow.rangeKm).toLocaleString("es-CL") }} km</dd>
+        </dl>
+        <small class="trail-key"
+          >Línea clara: próxima órbita (≈92 min). Línea tenue: 45 min previos.
+          Círculo: zona desde donde se ve sobre el horizonte.</small
+        >
         <small>Época {{ local(iss.data.epoch) }} · hora local</small
         ><small>Consulta {{ local(iss.meta.fetched_at) }}</small></template
       >
@@ -321,3 +392,20 @@ onBeforeUnmount(() => {
     </section>
   </div>
 </template>
+<style scoped>
+.telemetry {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0.5rem 0;
+  font-size: 0.84rem;
+}
+.telemetry dt {
+  color: var(--muted);
+}
+.telemetry dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+</style>

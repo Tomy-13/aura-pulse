@@ -18,6 +18,9 @@ export default defineConfig({
       "satellite.js",
       "astronomy-engine",
     ],
+    // MapLibre carga su worker con new URL(..., import.meta.url): el preempaquetado de
+    // Vite rompe esa ruta en desarrollo, así que se sirve tal cual desde node_modules.
+    exclude: ["maplibre-gl"],
   },
   server: {
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), cacheDir] },

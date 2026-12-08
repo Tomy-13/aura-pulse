@@ -17,6 +17,7 @@ defineEmits([
   "more",
   "clear",
   "refresh",
+  "map",
 ]);
 const local = (d) => new Date(d).toLocaleString("es-CL");
 </script>
@@ -142,6 +143,11 @@ const local = (d) => new Date(d).toLocaleString("es-CL");
       </div></template
     >
     <p v-else-if="busy">Cargando sismos…</p>
-    <QuakeCard v-if="detail" :detail="detail" @close="$emit('clear')" />
+    <QuakeCard
+      v-if="detail"
+      :detail="detail"
+      @close="$emit('clear')"
+      @map="$emit('map')"
+    />
   </section>
 </template>

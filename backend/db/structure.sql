@@ -42,6 +42,39 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: active_faults; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.active_faults (
+    id bigint NOT NULL,
+    catalog_id text,
+    name text,
+    slip_type text,
+    net_slip_rate text,
+    geom public.geometry(LineString,4326) NOT NULL
+);
+
+
+--
+-- Name: active_faults_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.active_faults_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: active_faults_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.active_faults_id_seq OWNED BY public.active_faults.id;
+
+
+--
 -- Name: ar_internal_metadata; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -517,6 +550,13 @@ ALTER SEQUENCE public.solid_queue_semaphores_id_seq OWNED BY public.solid_queue_
 
 
 --
+-- Name: active_faults id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.active_faults ALTER COLUMN id SET DEFAULT nextval('public.active_faults_id_seq'::regclass);
+
+
+--
 -- Name: earthquakes id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -605,6 +645,14 @@ ALTER TABLE ONLY public.solid_queue_scheduled_executions ALTER COLUMN id SET DEF
 --
 
 ALTER TABLE ONLY public.solid_queue_semaphores ALTER COLUMN id SET DEFAULT nextval('public.solid_queue_semaphores_id_seq'::regclass);
+
+
+--
+-- Name: active_faults active_faults_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.active_faults
+    ADD CONSTRAINT active_faults_pkey PRIMARY KEY (id);
 
 
 --
@@ -733,6 +781,13 @@ ALTER TABLE ONLY public.solid_queue_scheduled_executions
 
 ALTER TABLE ONLY public.solid_queue_semaphores
     ADD CONSTRAINT solid_queue_semaphores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: active_faults_geom; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX active_faults_geom ON public.active_faults USING gist (geom);
 
 
 --
@@ -1021,6 +1076,8 @@ ALTER TABLE ONLY public.solid_queue_scheduled_executions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261208000000'),
 ('20261207000000'),
 ('20260219142515'),
 ('1');
+

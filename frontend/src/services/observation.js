@@ -40,6 +40,8 @@ export function readObservation(search) {
     siteLat: num("siteLat", -33.45, -90, 90),
     siteLng: num("siteLng", -70.66, -180, 180),
     body: p.get("body") || "Earth",
+    // Mapa 3D del sismo seleccionado abierto ("1") o cerrado.
+    map: p.get("map") === "1" && p.get("event") ? "1" : "",
     solarDate: date("solarDate") || new Date().toISOString(),
     // Escala del Sistema Solar: real por defecto, didáctica como alternativa.
     scale: p.get("scale") === "didactic" ? "didactic" : "real",

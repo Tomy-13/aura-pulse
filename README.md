@@ -67,6 +67,8 @@ Las capas responden con `data` y `meta`. `source`, `mode`, `status` y `fetched_a
 | `GET /layers/earthquakes/:external_id` | Identificador USGS, magnitud, lugar, coordenadas, profundidad en km, instante de ocurrencia y enlace si lo publica el proveedor. |
 | `GET /layers/earthquakes/:external_id/details` | Ficha ampliada: intensidad máxima ShakeMap (Mercalli modificada), reportes «Did You Feel It?», alerta PAGER, aviso de tsunami, ciudades cercanas con población, resumen tectónico y la secuencia en 150 km (réplicas de 7 días y sismos previos de 30 días) calculada con PostGIS sobre el archivo local. En demostración los valores se derivan de la magnitud. |
 | `GET /layers/earthquakes/:external_id/photo` | Hasta tres fotografías del lugar con crédito del autor. Responde 503 sin claves, en demostración o si ambos proveedores fallan. |
+| `GET /layers/earthquakes/:external_id/shakemap` | Contornos de intensidad (MMI) del producto ShakeMap de USGS (`download/cont_mmi.json`), con el valor y el color oficial de cada isolínea. Solo sigue enlaces de `earthquake.usgs.gov`. Responde 503 si el sismo no tiene ShakeMap y en demostración, porque los sismos demo son sintéticos. |
+| `GET /layers/faults` | `bbox` obligatorio, también a través de 180°. Fallas activas de GEM importadas en PostGIS: nombre, tipo de deslizamiento y tasa más probable en mm/año. Hasta 3.000 trazas por consulta (`meta.truncated`). Funciona sin red. |
 | `GET /layers/weather` | `lat` y `lng`. Hasta 24 horas de temperatura (°C), precipitación (mm) y viento (km/h), con coordenadas del pronóstico. |
 | `GET /layers/imagery` | `date=AAAA-MM-DD`. MODIS Terra en color natural. Fecha solicitada y servida, plantilla WMTS, EPSG:3857 y niveles 0–9. Si hay un hueco se selecciona la fecha disponible anterior. Antes de la primera captura se indica indisponibilidad. |
 | `GET /layers/iss` | Objeto OMM del catálogo 25544, época del modelo y hora de descarga. Vue usa SGP4 para estimar posición, trayectoria y el siguiente paso por encima de 10° durante las próximas 48 horas. |
@@ -110,6 +112,25 @@ La prueba astronómica compara Tierra, Marte y Luna con vectores geométricos de
 
 ### Representación y procedencia
 
+Desde la ficha de un sismo, **Ver mapa del sismo** abre un mapa 3D de la zona con MapLibre GL, sin dejar el globo. La cámara vuela al epicentro inclinada y se acerca más cuanto menor es la magnitud. Cada capa se activa y desactiva desde el panel, y su atribución aparece en el botón (i) del mapa:
+
+- Satélite sin nubes: mosaico anual Sentinel-2 cloudless 2024 de EOX (10 m por píxel). Es el fondo por defecto.
+- Relieve 3D: terreno Terrarium de Mapterhorn con sombreado.
+- Imagen NASA del día: la captura de GIBS del día del sismo. Empieza desactivada porque suele traer nubes.
+- Intensidad: contornos MMI de ShakeMap con su color oficial y una leyenda.
+- Placas tectónicas: modelo PB2002 de Bird (2003).
+- Fallas activas: GEM Global Active Faults Database.
+
+Cuando hay foto del lugar, también aparece en el panel. **Vista cenital** y **Vista 3D** cambian la inclinación, y **Volver al globo** o Escape cierran el mapa. La dirección conserva el mapa abierto (`map=1`).
+
+En demostración el mapa funciona sin red con teselas reales empaquetadas en `frontend/public/maps/demo-tiles/`:
+
+- Mapterhorn: zoom 0–6.
+- MODIS Terra del 1 de diciembre de 2026: zoom 0–7.
+- Sentinel-2: zoom 0–9, más zoom 10 junto al epicentro, y una base mundial de zoom 0–3.
+
+Cubren ±2° alrededor de los cinco puntos de los sismos demo. Mapterhorn no publica la tesela 6/18/37 (océano), así que se sirve a nivel del mar, como sus vecinas. ShakeMap y la foto no existen para los sismos demo, que son sintéticos: el mapa lo indica como «indisponible en demostración».
+
 El mapa mensual pinta una marca por epicentro con un solo búfer WebGL. Al tocar la marca se abre su ficha USGS. Los filtros antiguos de una URL se respetan. **Ver todos los sismos · 30 días** recupera la vista global y todas las magnitudes. La disponibilidad depende de los eventos publicados por USGS. El modo de demostración usa un conjunto local reducido.
 
 El globo se ilumina con el Sol en su posición real, calculada con Astronomy Engine. El terminador separa el día de la noche, las luces de ciudades aparecen solo en el lado nocturno y los océanos reflejan el Sol. En modo demostración la iluminación corresponde al 7 de diciembre de 2026 a las 12:00 UTC. En modo real sigue la hora actual. Los países muestran solo su borde. El país bajo el puntero o seleccionado eleva su tapa. El cielo muestra las 9.096 estrellas del Yale Bright Star Catalog (hasta magnitud 6,5) como puntos nítidos a la resolución de la pantalla, con brillo según su magnitud y color según su temperatura (índice B−V). Detrás, el resplandor de la Vía Láctea se proyecta en coordenadas galácticas, alineado con esas estrellas. En la Tierra, el cielo gira con el tiempo sidéreo, coherente con la posición del Sol. En el Sistema Solar, usa el mismo marco eclíptico que los planetas. Las estrellas se proyectan respecto a la orientación de la cámara. Las aeronaves muestran una silueta orientada, coloreada según su altitud, con su indicativo y la estela de posiciones recibidas (hasta 45 minutos). Al seleccionar un vuelo, una ficha muestra modelo, matrícula, aerolínea, ruta, velocidad, rumbo, régimen vertical y código squawk, con alerta si declara emergencia. El asistente se abre desde ambas escenas. Si Flowise está desconectado, el resumen local describe los datos que ya están en pantalla.
@@ -122,6 +143,12 @@ Para 4 Vesta, 433 Eros, 1P/Halley y 67P/Churyumov-Gerasimenko, los diámetros pr
 
 - Sismos del USGS. El catálogo histórico y el feed periódico se importan con el identificador de evento del proveedor. [USGS GeoJSON](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) · [Catálogo FDSN](https://earthquake.usgs.gov/fdsnws/event/1/)
 - Estrellas del Yale Bright Star Catalog, 5.ª edición revisada (Hoffleit y Warren, 1991), posiciones J2000, dominio público. La conversión compacta está en `frontend/public/maps/bright-stars.json`. [Catálogo en el CfA de Harvard](http://tdc-www.harvard.edu/catalogs/bsc5.html)
+- Mapa del sismo:
+  - Terreno de [Mapterhorn](https://mapterhorn.com/attribution) (codificación Terrarium; fuentes y licencias por región en su página de atribución).
+  - Mosaico [Sentinel-2 cloudless 2024 de EOX IT Services GmbH](https://cloudless.eox.at) (Contains modified Copernicus Sentinel data 2024), bajo [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Uso no comercial.
+  - Límites de placas PB2002 de Bird (2003), *An updated digital model of plate boundaries*, G³ 4(3), 1027, [doi:10.1029/2001GC000252](https://doi.org/10.1029/2001GC000252), en la conversión GeoJSON de Hugo Ahlenius (Nordpil), [fraxen/tectonicplates](https://github.com/fraxen/tectonicplates), bajo Open Data Commons Attribution 1.0.
+  - [GEM Global Active Faults Database](https://github.com/GEMScienceTools/gem-global-active-faults), Styron y Pagani (2020), *Earthquake Spectra* 36(1_suppl), 160–180, [doi:10.1177/8755293020944182](https://doi.org/10.1177/8755293020944182), bajo CC BY-SA 4.0. Versionada comprimida en `backend/data/gem-active-faults.geojson.gz` e importada con `aura:prepare`.
+  - Contornos de intensidad de [USGS ShakeMap](https://earthquake.usgs.gov/data/shakemap/).
 - Polígonos de Natural Earth 1:110m, admin 0 countries, versión 5.1.2, dominio público. La fuente versionada está en `backend/data/countries.geojson`. [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)
 - Pronóstico de Open-Meteo. El acceso gratuito de esta integración corresponde a uso no comercial y está sujeto a los límites publicados por el proveedor. [Condiciones y atribución](https://open-meteo.com/en/terms)
 - Imágenes MODIS Terra distribuidas por NASA GIBS. El globo usa la textura terrestre Blue Marble, las luces nocturnas (NASA Earth at Night) y la máscara de agua del ejemplo de ThreeGlobe, y una captura global de GIBS del 1 de diciembre de 2026 para la demo. Los mapas solares y sus créditos se detallan arriba. [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/) · [Recurso de ThreeGlobe](https://github.com/vasturiano/three-globe/tree/master/example/img)

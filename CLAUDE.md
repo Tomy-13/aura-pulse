@@ -52,6 +52,11 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
   - El renderer usa `logarithmicDepthBuffer`. Un `ShaderMaterial` con test de profundidad debe incluir los chunks `logdepthbuf_*` (ver `cometTail.js`).
   - Los cuerpos de menos de unos píxeles se dibujan con `bodyBeacons.js`.
   - Los cuerpos nuevos (p. ej. exoplanetas) deben dar su radio en km y su posición en UA.
+- Mapa del sismo (`QuakeMap.vue`, MapLibre GL cargado de forma diferida): estilo puro en `services/quakeMap.js` (`quakeMapStyle`, `arrivalCamera`, `regionBox`, `TOGGLES`).
+  - Fuentes: Sentinel-2 cloudless de EOX, terreno Mapterhorn, GIBS, placas PB2002 (`public/maps/tectonic-plates-pb2002.json`), fallas GEM (`/layers/faults`, tabla `active_faults` importada por `aura:prepare`) y ShakeMap (`/layers/earthquakes/:id/shakemap`).
+  - En demostración usa teselas reales de `public/maps/demo-tiles/` con `bounds`. Vite responde `index.html` a las teselas ausentes y MapLibre no puede decodificarlo, así que una tesela nueva fuera del paquete rompe la demo. `domain.test.js` comprueba que existe cada tesela que se pedirá para los 65 sismos demo.
+  - `maplibre-gl` está en `optimizeDeps.exclude`: su worker se carga con `new URL(..., import.meta.url)`.
+  - El detalle del sismo lleva `demo` (de `meta.demo`). La ficha y el mapa no piden la foto ni ShakeMap en demo.
 - Un solo fondo: el lienzo de cada escena (`.scene` en `GlobeView`, `.solar-canvas` en `SolarView`) se extiende con `bleedCanvas` (`services/bleed.js`) a toda la vista, con `z-index: -1`, detrás de la cabecera y del panel.
   - La cámara se centra en el escenario visible: en el globo con `globeOffset` y en el Sistema Solar con `setViewOffset`. Además, `bleedFov` conserva el encuadre.
   - Las cajas del layout tienen `pointer-events: none` para que los punteros lleguen al lienzo.

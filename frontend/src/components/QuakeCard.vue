@@ -19,7 +19,7 @@ import {
   sequenceSummary,
 } from "../services/quake.js";
 const props = defineProps({ detail: { type: Object, required: true } });
-defineEmits(["close"]);
+defineEmits(["close", "map"]);
 const card = ref(null),
   extra = shallowRef(null),
   photos = shallowRef([]),
@@ -47,13 +47,15 @@ watch(
         failed.value = true;
       },
     );
-    photoRequest.run(
-      (signal) => api(path + "/photo", {}, signal),
-      (response) => {
-        photos.value = response.data?.photos || [];
-      },
-      () => {},
-    );
+    // En demostración no hay foto del lugar: no se pide (evita respuestas 503 esperadas).
+    if (!props.detail.demo)
+      photoRequest.run(
+        (signal) => api(path + "/photo", {}, signal),
+        (response) => {
+          photos.value = response.data?.photos || [];
+        },
+        () => {},
+      );
   },
   { immediate: true },
 );
@@ -103,6 +105,9 @@ const sequence = computed(() => extra.value?.sequence),
     </figure>
     <small>Ficha sísmica · USGS</small>
     <h3>{{ detail.place }}</h3>
+    <button class="quake-map-open" @click="$emit('map')">
+      Ver mapa del sismo
+    </button>
     <p>
       <b>M {{ detail.magnitude ?? "sin determinar" }}</b>
       {{ extra?.magnitude_type }}

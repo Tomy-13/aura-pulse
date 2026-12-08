@@ -95,3 +95,13 @@ test("Júpiter a escala real", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Júpiter" })).toBeVisible();
   await expect(page).toHaveScreenshot("jupiter-escala-real.png");
 });
+
+test("mapa del sismo en 3D sobre Coquimbo", async ({ page }) => {
+  await page.goto("/?event=demo-015&map=1&rotate=0");
+  await expect(page.locator(".quake-map")).toHaveAttribute(
+    "data-ready",
+    "true",
+    { timeout: 90000 },
+  );
+  await expect(page).toHaveScreenshot("mapa-sismo-coquimbo.png");
+});

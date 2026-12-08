@@ -13,6 +13,7 @@ namespace :aura do
       load Rails.root.join("db/queue_schema.rb")
     end
     Observatory.import_countries
+    Observatory.import_faults
     UsgsSyncService.call if Observatory.demo?
     SyncEarthquakesJob.perform_later unless Observatory.demo?
   end

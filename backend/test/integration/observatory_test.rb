@@ -340,4 +340,66 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     assert_equal "Coquimbo, Chile", PlacePhotos.query("10 km SW of Coquimbo, Chile")
     assert_equal "Kermadec Islands region", PlacePhotos.query("Kermadec Islands region")
   end
+
+  test "fallas activas de GEM por caja, con antimeridiano y sin red" do
+    Observatory.import_faults
+    db = ActiveRecord::Base.connection
+    assert_equal 13_696, db.select_value("SELECT count(*) FROM active_faults")
+    assert_equal 0, db.select_value("SELECT count(*) FROM active_faults WHERE NOT ST_IsValid(geom) OR ST_NPoints(geom) < 2")
+    with_http(->(*, **) { raise "sin red" }) do
+      get "/api/v1/layers/faults", params: { bbox: "-122.2,37.6,-121.6,38.1" }
+    end
+    assert_response :success
+    body = response.parsed_body
+    assert_match(/GEM Global Active Faults/, body.dig("meta", "source"))
+    diablo = body.dig("data", "features").find { |f| f.dig("properties", "name") == "Mount Diablo Thrust" }
+    # GEM: tasa "(más probable, mín, máx)" en mm/año; Mount Diablo Thrust es "(1.55,0.8,2.22)".
+    assert_equal 1.55, diablo.dig("properties", "slip_rate_mm_yr")
+    assert_equal "Reverse", diablo.dig("properties", "slip_type")
+    assert_equal "LineString", diablo.dig("geometry", "type")
+    # Una caja que cruza 180° reúne los dos lados (Fiyi y Tonga).
+    get "/api/v1/layers/faults", params: { bbox: "175,-25,-175,-10" }
+    lngs = response.parsed_body.dig("data", "features").flat_map { |f| f.dig("geometry", "coordinates").map(&:first) }
+    assert lngs.any?(&:positive?) && lngs.any?(&:negative?)
+    get "/api/v1/layers/faults", params: { bbox: "10,5,0,1" }
+    assert_response :bad_request
+  end
+
+  SHAKEMAP_URL = "https://earthquake.usgs.gov/pdl/products/urn:usgs-product:us:shakemap:main:1/contents/download/cont_mmi.json"
+  CONTOURS = { "type" => "FeatureCollection", "features" => [
+    { "type" => "Feature", "properties" => { "value" => 4, "units" => "mmi", "color" => "#80ffff", "weight" => 4 },
+      "geometry" => { "type" => "MultiLineString", "coordinates" => [[[-71.4, -29.8], [-71.2, -29.7], [-71.1, -29.9]]] } },
+    { "type" => "Feature", "properties" => { "value" => "x" }, "geometry" => { "type" => "Point", "coordinates" => [0, 0] } }
+  ] }.freeze
+
+  test "los anillos de intensidad vienen del ShakeMap de USGS y solo de su dominio" do
+    UsgsSyncService.ingest([feature("main", -71.3, -29.9, mag: 7.1)])
+    detail = ->(url) { { "properties" => { "products" => { "shakemap" => [{ "contents" => { "download/cont_mmi.json" => { "url" => url } } }] } } } }
+    with_http(lambda { |url, **| url.include?("detail/main") ? detail.(SHAKEMAP_URL).to_json : CONTOURS.to_json }) do
+      get "/api/v1/layers/earthquakes/main/shakemap"
+    end
+    assert_response :success
+    features = response.parsed_body.dig("data", "features")
+    assert_equal 1, features.size
+    assert_equal({ "mmi" => 4, "color" => "#80ffff" }, features.first["properties"])
+    assert_equal "USGS ShakeMap", response.parsed_body.dig("meta", "source")
+    # Una URL fuera de earthquake.usgs.gov no se sigue: la capa queda indisponible.
+    UsgsSyncService.ingest([feature("other", -71.3, -29.9, mag: 6.1)])
+    with_http(lambda { |url, **| url.include?("detail/other") ? detail.("https://example.com/cont_mmi.json").to_json : raise("no debe pedirse") }) do
+      get "/api/v1/layers/earthquakes/other/shakemap"
+    end
+    assert_response :service_unavailable
+    get "/api/v1/layers/earthquakes/desconocido/shakemap"
+    assert_response :not_found
+  end
+
+  test "en demostración los sismos sintéticos no tienen ShakeMap" do
+    UsgsSyncService.ingest([feature("main", -71.3, -29.9, mag: 7.1)])
+    previous, ENV["AURA_DEMO"] = ENV["AURA_DEMO"], "1"
+    with_http(->(*, **) { raise "sin red" }) { get "/api/v1/layers/earthquakes/main/shakemap" }
+    assert_response :service_unavailable
+    assert_equal "unavailable", response.parsed_body.dig("meta", "status")
+  ensure
+    ENV["AURA_DEMO"] = previous
+  end
 end

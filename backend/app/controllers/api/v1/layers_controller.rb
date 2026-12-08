@@ -31,7 +31,14 @@ class Api::V1::LayersController < ApplicationController
     body = PlacePhotos.new(row.place).call.envelope("Pexels · Unsplash", "reference", 12.hours)
     render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
   end
-  %i[weather iss aircraft imagery flight].each do |action|
+  # Contornos de intensidad de ShakeMap para el mapa del sismo.
+  def event_shakemap
+    row = Earthquake.find_by(external_id: params[:external_id])
+    return render json: { error: { code: "not_found", message: "Evento desconocido" } }, status: :not_found unless row
+    body = QuakeShakemap.new(row).call
+    render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
+  end
+  %i[weather iss aircraft imagery flight faults].each do |action|
     define_method(action) do
       body = EarthLayers.new(params).public_send(action)
       render json: body, status: body.dig(:meta,:status) == "unavailable" ? :service_unavailable : :ok

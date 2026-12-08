@@ -41,6 +41,9 @@ import {
 const GlobeView = defineAsyncComponent(
   () => import("./components/GlobeView.vue"),
 );
+const QuakeMap = defineAsyncComponent(
+  () => import("./components/QuakeMap.vue"),
+);
 const SolarView = defineAsyncComponent(
   () => import("./components/SolarView.vue"),
 );
@@ -191,6 +194,7 @@ function changeDays(d) {
 }
 function selectEvent(id) {
   obs.event = id;
+  if (!id) obs.map = "";
 }
 function toggle(k) {
   obs.layers = active(k)
@@ -263,7 +267,8 @@ watch(
     if (id)
       detailRequest.run(
         (s) => api("layers/earthquakes/" + encodeURIComponent(id), {}, s),
-        (r) => (detail.value = r.data),
+        // meta.demo viaja con el sismo: la ficha y el mapa no piden lo que la demo no tiene.
+        (r) => (detail.value = { ...r.data, demo: Boolean(r.meta?.demo) }),
         () => {
           error.value = "Ficha no disponible.";
         },
@@ -399,6 +404,7 @@ onBeforeUnmount(() => {
             @mag="(m) => (obs.mag = m)"
             @event="selectEvent"
             @clear="selectEvent('')"
+            @map="obs.map = '1'"
             @more="refresh(true)"
             @refresh="refresh()"
           />
@@ -453,6 +459,12 @@ onBeforeUnmount(() => {
             :flight="selectedFlight"
             @focus="focusFlight"
             @close="obs.flight = ''"
+          />
+          <QuakeMap
+            v-if="obs.map && detail"
+            :event="detail"
+            :demo="detail.demo"
+            @close="obs.map = ''"
           />
           <div class="camera">
             <button @click="obs.rotating = !obs.rotating">

@@ -29,6 +29,15 @@ import {
 import { apparentRadius, beaconAlpha } from "../src/services/bodyBeacons.js";
 import { dataAlpha, noDataGlsl } from "../src/services/nasaImagery.js";
 import {
+  ATTRIBUTION,
+  DEMO_TILES,
+  TOGGLES,
+  arrivalCamera,
+  intensityLegend,
+  quakeMapStyle,
+  regionBox,
+} from "../src/services/quakeMap.js";
+import {
   recordFor,
   orbitPosition,
   orbitTrack,
@@ -596,4 +605,144 @@ test("la órbita general de un cometa se cierra y pasa por el perihelio", () => 
     const b = minorBodies[id];
     assert.ok(Math.abs(nearest - b.a * (1 - b.e)) < 0.01, id);
   }
+});
+
+test("mapa del sismo: caja regional, cámara de llegada y estilo con atribuciones", () => {
+  assert.deepEqual(regionBox(-71.2, -30.6, 6), [-77.2, -36.6, -65.2, -24.6]);
+  // Cruza el antimeridiano: el oeste queda mayor que el este, como acepta /layers/faults.
+  assert.deepEqual(
+    regionBox(178.44, -17.8, 6),
+    [172.44, -23.8, -175.56, -11.8],
+  );
+  assert.deepEqual(regionBox(0, 84, 6), [-6, 78, 6, 85]);
+  const big = arrivalCamera([-71, -30], 8),
+    small = arrivalCamera([-71, -30], 4);
+  assert.ok(small.zoom > big.zoom && big.zoom >= 5.2 && small.zoom <= 8.2);
+  assert.equal(arrivalCamera([0, 0], 6, true).duration, 0);
+  assert.equal(
+    arrivalCamera([0, 0], undefined).zoom,
+    arrivalCamera([0, 0], 5).zoom,
+  );
+  const live = quakeMapStyle({
+    demo: false,
+    imagery: "https://gibs.example/{z}/{y}/{x}.jpeg",
+    center: [-71, -30],
+  });
+  assert.equal(
+    live.sources.terrain.url,
+    "https://tiles.mapterhorn.com/tilejson.json",
+  );
+  assert.equal(live.sources.terrain.encoding, "terrarium");
+  assert.equal(live.sources.imagery.maxzoom, 9);
+  // Cada fuente lleva su atribución y cada interruptor controla capas existentes.
+  for (const source of Object.values(live.sources))
+    assert.ok(Object.values(ATTRIBUTION).includes(source.attribution));
+  // Cada interruptor controla capas reales; el detalle de Sentinel-2 solo existe en demo.
+  const demoStyle = quakeMapStyle({
+    demo: true,
+    imagery: null,
+    center: [-71, -30],
+  });
+  const ids = live.layers.map((l) => l.id),
+    demoIds = demoStyle.layers.map((l) => l.id);
+  for (const t of TOGGLES)
+    for (const id of t.layers) {
+      assert.ok(demoIds.includes(id), id);
+      assert.ok(
+        ids.includes(id) ||
+          ["satellite-detail", "satellite-world"].includes(id),
+        id,
+      );
+    }
+  // El fondo es Sentinel-2 sin nubes (nativo hasta z14); la imagen NASA del día empieza oculta.
+  assert.equal(live.layers[1].id, "satellite");
+  assert.equal(live.sources.satellite.maxzoom, 14);
+  assert.match(
+    live.sources.satellite.attribution,
+    /Copernicus Sentinel data 2024/,
+  );
+  assert.equal(TOGGLES.find((t) => t.id === "imagery").off, true);
+  // Sin plantilla de imagen no se inventa una capa.
+  assert.equal(
+    quakeMapStyle({ demo: false, imagery: null, center: [0, 0] }).sources
+      .imagery,
+    undefined,
+  );
+  assert.deepEqual(
+    intensityLegend({
+      features: [
+        { properties: { mmi: 4, color: "#80ffff" } },
+        { properties: { mmi: 2.5, color: "#bfccff" } },
+        { properties: { mmi: 4, color: "#80ffff" } },
+        { properties: {} },
+      ],
+    }),
+    [
+      { mmi: 2.5, color: "#bfccff" },
+      { mmi: 4, color: "#80ffff" },
+    ],
+  );
+});
+
+test("mapa del sismo en demostración: cada tesela que se pedirá está empaquetada", () => {
+  const tx = (lng, z) => Math.floor(((lng + 180) / 360) * 2 ** z);
+  const ty = (lat, z) => {
+    const r = (lat * Math.PI) / 180;
+    return Math.floor(
+      ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z,
+    );
+  };
+  const demo = JSON.parse(
+    fs.readFileSync(
+      new URL("../../backend/data/demo-earthquakes.json", import.meta.url),
+    ),
+  ).features;
+  assert.equal(demo.length, 65);
+  let checked = 0;
+  for (const quake of demo) {
+    const style = quakeMapStyle({
+      demo: true,
+      imagery: null,
+      center: quake.geometry.coordinates,
+    });
+    for (const name of [
+      "terrain",
+      "imagery",
+      "satellite",
+      "satellite-detail",
+    ]) {
+      const source = style.sources[name],
+        [west, south, east, north] = source.bounds;
+      for (let z = source.minzoom ?? 0; z <= source.maxzoom; z++)
+        for (let x = tx(west, z); x <= tx(Math.min(east, 179.9999), z); x++)
+          for (let y = ty(north, z); y <= ty(south, z); y++) {
+            const file = source.tiles[0]
+              .replace("{z}", z)
+              .replace("{x}", x)
+              .replace("{y}", y);
+            assert.ok(
+              fs.existsSync(new URL("../public" + file, import.meta.url)),
+              file,
+            );
+            checked++;
+          }
+    }
+  }
+  // La base mundial (z0–3) está completa: fuera de la zona nunca se ve el vacío.
+  const world = quakeMapStyle({ demo: true, imagery: null, center: [0, 0] })
+    .sources["satellite-world"];
+  for (let z = 0; z <= world.maxzoom; z++)
+    for (let x = 0; x < 2 ** z; x++)
+      for (let y = 0; y < 2 ** z; y++) {
+        const file = world.tiles[0]
+          .replace("{z}", z)
+          .replace("{x}", x)
+          .replace("{y}", y);
+        assert.ok(
+          fs.existsSync(new URL("../public" + file, import.meta.url)),
+          file,
+        );
+      }
+  assert.ok(checked > 1000);
+  assert.ok(DEMO_TILES.radius < 2);
 });

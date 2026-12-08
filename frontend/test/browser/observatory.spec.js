@@ -186,3 +186,76 @@ test("Sistema Solar a escala real por defecto, con alternancia a la didáctica",
   await expect.poll(scale).toBe("real");
   expect(errors).toEqual([]);
 });
+
+test("mapa del sismo: vuela a la zona, capas activables con atribución y vuelta al globo", async ({
+  page,
+  isMobile,
+}) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  const param = (k) => new URL(page.url()).searchParams.get(k);
+  const map = (fn) =>
+    page.evaluate(
+      `(${fn})(document.querySelector(".quake-map-canvas").auraMap)`,
+    );
+  await page.goto("/?event=demo-015&rotate=0");
+  await page.getByRole("button", { name: "Ver mapa del sismo" }).click();
+  await expect(page.locator(".quake-map")).toHaveAttribute(
+    "data-ready",
+    "true",
+    { timeout: 90000 },
+  );
+  expect(param("map")).toBe("1");
+  // Llegada inclinada sobre el epicentro (Coquimbo, M 6,6).
+  const camera = await map(
+    "(m) => ({ pitch: m.getPitch(), lng: m.getCenter().lng, lat: m.getCenter().lat })",
+  );
+  expect(camera.pitch).toBeGreaterThan(55);
+  expect(Math.abs(camera.lng + 71.25)).toBeLessThan(0.1);
+  expect(Math.abs(camera.lat + 30.6)).toBeLessThan(0.1);
+  // En pantallas estrechas las capas empiezan plegadas para no tapar el mapa.
+  if (isMobile) await page.getByText("Capas del mapa", { exact: true }).click();
+  const box = page.getByRole("group", { name: "Capas del mapa" });
+  await expect(
+    box.getByRole("checkbox", { name: /Satélite sin nubes/ }),
+  ).toBeChecked();
+  await expect(
+    box.getByRole("checkbox", { name: /Imagen NASA del día/ }),
+  ).not.toBeChecked();
+  await expect(
+    box.getByRole("checkbox", { name: /Intensidad/ }),
+  ).toBeDisabled();
+  await expect(box).toContainText("indisponible en demostración");
+  // Cada fuente aparece en la atribución.
+  const credits = await map(
+    "(m) => Object.values(m.getStyle().sources).map((s) => s.attribution).join(' ')",
+  );
+  for (const source of [
+    "Mapterhorn",
+    "Bird (2003)",
+    "GEM GAF-DB",
+    "EOxCloudless",
+  ])
+    expect(credits).toContain(source);
+  // Las capas se apagan y encienden.
+  await box.getByRole("checkbox", { name: /Fallas activas/ }).uncheck();
+  expect(await map("(m) => m.getLayoutProperty('faults', 'visibility')")).toBe(
+    "none",
+  );
+  await box.getByRole("checkbox", { name: /Relieve 3D/ }).uncheck();
+  expect(await map("(m) => m.getTerrain()")).toBeNull();
+  await box.getByRole("checkbox", { name: /Fallas activas/ }).check();
+  expect(await map("(m) => m.getLayoutProperty('faults', 'visibility')")).toBe(
+    "visible",
+  );
+  await page.getByRole("button", { name: "Volver al globo" }).click();
+  await expect(page.locator(".quake-map")).toHaveCount(0);
+  expect(param("map")).toBeNull();
+  // Escape también cierra el mapa.
+  await page.getByRole("button", { name: "Ver mapa del sismo" }).click();
+  await expect(page.locator(".quake-map")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".quake-map")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

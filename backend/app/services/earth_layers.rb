@@ -105,6 +105,25 @@ class EarthLayers
     { data: { hex: hex, aircraft: aircraft, route: route }, meta: { source: "adsbdb.com", mode: "reference", status: status, fetched_at: Time.current, demo: false } }
   end
 
+  FAULT_LIMIT = 3000
+  # Fallas activas de GEM (importadas en PostGIS) que cruzan la caja pedida. Funciona sin red.
+  # La tasa de deslizamiento de GEM es la tupla "(más probable, mín, máx)" en mm/año.
+  def faults
+    west, south, east, north = @input.bbox
+    spans = west <= east ? [[west, east]] : [[west, 180], [-180, east]]
+    db = ActiveRecord::Base.connection
+    box = spans.map { |w, e| "geom && ST_MakeEnvelope(#{[w, south, e, north].map { |v| db.quote(v) }.join(',')},4326)" }.join(" OR ")
+    rows = db.select_all("SELECT name, slip_type, net_slip_rate, ST_AsGeoJSON(geom,4) AS shape FROM active_faults WHERE #{box} LIMIT #{FAULT_LIMIT + 1}").to_a
+    features = rows.first(FAULT_LIMIT).map do |r|
+      rate = Float(r["net_slip_rate"].to_s[/\A\(([^,)]*)/, 1], exception: false)
+      { type: "Feature", geometry: JSON.parse(r["shape"]),
+        properties: { name: r["name"], slip_type: r["slip_type"], slip_rate_mm_yr: rate } }
+    end
+    { data: { type: "FeatureCollection", features: features },
+      meta: { source: "GEM Global Active Faults Database (Styron y Pagani, 2020)", mode: "reference", status: "fresh",
+              fetched_at: nil, total: features.size, truncated: rows.size > FAULT_LIMIT, demo: Observatory.demo? } }
+  end
+
   private
 
   def key(value)

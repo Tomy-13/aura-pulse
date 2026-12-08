@@ -32,6 +32,8 @@ import {
   ATTRIBUTION,
   DEMO_TILES,
   MAP_LOCALE,
+  departureCamera,
+  satelliteCrop,
   TOGGLES,
   arrivalCamera,
   intensityLegend,
@@ -624,26 +626,26 @@ test("mapa del sismo: caja regional, cámara de llegada y estilo con atribucione
     arrivalCamera([0, 0], undefined).zoom,
     arrivalCamera([0, 0], 5).zoom,
   );
-  const live = quakeMapStyle({
-    demo: false,
-    imagery: "https://gibs.example/{z}/{y}/{x}.jpeg",
+  const live = quakeMapStyle({ demo: false, center: [-71, -30] });
+  // Globo con atmósfera: alejarse muestra un planeta, no un mapa plano con bordes.
+  assert.deepEqual(live.projection, { type: "globe" });
+  assert.equal(live.sky["atmosphere-blend"][0], "interpolate");
+  assert.deepEqual(departureCamera([-71, -30]), {
     center: [-71, -30],
+    zoom: 1.2,
+    pitch: 0,
+    bearing: 0,
   });
   assert.equal(
     live.sources.terrain.url,
     "https://tiles.mapterhorn.com/tilejson.json",
   );
   assert.equal(live.sources.terrain.encoding, "terrarium");
-  assert.equal(live.sources.imagery.maxzoom, 9);
   // Cada fuente lleva su atribución y cada interruptor controla capas existentes.
   for (const source of Object.values(live.sources))
     assert.ok(Object.values(ATTRIBUTION).includes(source.attribution));
   // Cada interruptor controla capas reales; el detalle de Sentinel-2 solo existe en demo.
-  const demoStyle = quakeMapStyle({
-    demo: true,
-    imagery: null,
-    center: [-71, -30],
-  });
+  const demoStyle = quakeMapStyle({ demo: true, center: [-71, -30] });
   const ids = live.layers.map((l) => l.id),
     demoIds = demoStyle.layers.map((l) => l.id);
   for (const t of TOGGLES)
@@ -655,20 +657,19 @@ test("mapa del sismo: caja regional, cámara de llegada y estilo con atribucione
         id,
       );
     }
-  // El fondo es Sentinel-2 sin nubes (nativo hasta z14); la imagen NASA del día empieza oculta.
+  // El fondo es Sentinel-2 sin nubes (nativo hasta z14). La imagen NASA del día se retiró:
+  // no aportaba sobre el mosaico sin nubes.
   assert.equal(live.layers[1].id, "satellite");
   assert.equal(live.sources.satellite.maxzoom, 14);
   assert.match(
     live.sources.satellite.attribution,
     /Copernicus Sentinel data 2024/,
   );
-  assert.equal(TOGGLES.find((t) => t.id === "imagery").off, true);
-  // Sin plantilla de imagen no se inventa una capa.
   assert.equal(
-    quakeMapStyle({ demo: false, imagery: null, center: [0, 0] }).sources
-      .imagery,
+    TOGGLES.find((t) => t.id === "imagery"),
     undefined,
   );
+  assert.equal(live.sources.imagery, undefined);
   assert.deepEqual(
     intensityLegend({
       features: [
@@ -700,6 +701,32 @@ test("mapa del sismo: los controles de MapLibre se anuncian en español", () => 
   }
 });
 
+test("vista satelital sin fotos: recorte centrado en el epicentro con su ancho real", () => {
+  // En el ecuador, a z9, un píxel mide 156 543,03 / 2^9 = 305,7 m: 640 px son 195,7 km.
+  const equator = satelliteCrop([0, 0]);
+  assert.equal(equator.widthKm, 196);
+  // El epicentro queda en el centro de la ventana: el píxel 65 536 cae en la mitad.
+  const center = equator.tiles.find((t) => t.x === 256 && t.y === 256);
+  assert.equal(center.left, 50);
+  assert.equal(center.top, 50);
+  // Cubre la ventana de 640×360 sin huecos: de 65 216 a 65 855 px son las columnas 254–257,
+  // y de 65 356 a 65 715 px las filas 255–256 (4×2 teselas de 256 px).
+  assert.equal(equator.tiles.length, 8);
+  assert.deepEqual(
+    [...new Set(equator.tiles.map((t) => t.x))],
+    [254, 255, 256, 257],
+  );
+  assert.match(
+    center.url,
+    /s2cloudless-2024_3857\/default\/g\/9\/256\/256\.jpg$/,
+  );
+  // Más cerca del polo el mismo recorte abarca menos (cos φ).
+  assert.ok(satelliteCrop([0, 60]).widthKm < 100);
+  // Cruza el antimeridiano sin pedir teselas inexistentes.
+  for (const t of satelliteCrop([179.9, -17]).tiles)
+    assert.ok(t.x >= 0 && t.x < 512, t.url);
+});
+
 test("mapa del sismo en demostración: cada tesela que se pedirá está empaquetada", () => {
   const tx = (lng, z) => Math.floor(((lng + 180) / 360) * 2 ** z);
   const ty = (lat, z) => {
@@ -718,15 +745,9 @@ test("mapa del sismo en demostración: cada tesela que se pedirá está empaquet
   for (const quake of demo) {
     const style = quakeMapStyle({
       demo: true,
-      imagery: null,
       center: quake.geometry.coordinates,
     });
-    for (const name of [
-      "terrain",
-      "imagery",
-      "satellite",
-      "satellite-detail",
-    ]) {
+    for (const name of ["terrain", "satellite", "satellite-detail"]) {
       const source = style.sources[name],
         [west, south, east, north] = source.bounds;
       for (let z = source.minzoom ?? 0; z <= source.maxzoom; z++)
@@ -743,10 +764,21 @@ test("mapa del sismo en demostración: cada tesela que se pedirá está empaquet
             checked++;
           }
     }
+    // La vista satelital de la ficha (sin fotos en demo) también sale del paquete.
+    for (const t of satelliteCrop(quake.geometry.coordinates, {
+      template: DEMO_TILES.satellite,
+    }).tiles) {
+      assert.ok(
+        fs.existsSync(new URL("../public" + t.url, import.meta.url)),
+        t.url,
+      );
+      checked++;
+    }
   }
   // La base mundial (z0–3) está completa: fuera de la zona nunca se ve el vacío.
-  const world = quakeMapStyle({ demo: true, imagery: null, center: [0, 0] })
-    .sources["satellite-world"];
+  const world = quakeMapStyle({ demo: true, center: [0, 0] }).sources[
+    "satellite-world"
+  ];
   for (let z = 0; z <= world.maxzoom; z++)
     for (let x = 0; x < 2 ** z; x++)
       for (let y = 0; y < 2 ** z; y++) {

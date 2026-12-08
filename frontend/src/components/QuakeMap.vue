@@ -4,10 +4,12 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { api } from "../services/api.js";
 import { mmiRoman } from "../services/quake.js";
+import PlaceImage from "./PlaceImage.vue";
 import {
   MAP_LOCALE,
   TOGGLES,
   arrivalCamera,
+  departureCamera,
   intensityLegend,
   quakeMapStyle,
   regionBox,
@@ -28,8 +30,9 @@ const el = ref(),
   narrow = ref(false),
   legend = ref([]),
   visible = ref(Object.fromEntries(TOGGLES.map((t) => [t.id, !t.off]))),
-  // Foto del lugar (Wikimedia Commons, o Pexels/Unsplash de respaldo); no existe en demostración.
-  photo = shallowRef(null),
+  // Fotos del lugar (Commons, Wikidata, o Pexels/Unsplash de respaldo); no existen en demostración.
+  photos = shallowRef([]),
+  photosLoading = ref(true),
   // Estado por capa: "cargando", "disponible", "vacía" o "indisponible".
   status = ref({}),
   faultCount = ref(0);
@@ -43,11 +46,9 @@ async function fetchLayers(ev) {
   const signal = controller.signal,
     [lng, lat] = ev.coordinates;
   status.value = Object.fromEntries(TOGGLES.map((t) => [t.id, "cargando"]));
-  photo.value = null;
-  const [imagery, faults, shakemap, photos] = await Promise.allSettled([
-    props.demo
-      ? Promise.resolve(null)
-      : api("layers/imagery", { date: ev.occurred_at?.slice(0, 10) }, signal),
+  photos.value = [];
+  photosLoading.value = !props.demo;
+  const [faults, shakemap, placePhotos] = await Promise.allSettled([
     api("layers/faults", { bbox: regionBox(lng, lat, 6).join(",") }, signal),
     // Los sismos demo son sintéticos: no tienen ShakeMap ni foto, no se piden.
     props.demo
@@ -68,15 +69,14 @@ async function fetchLayers(ev) {
   if (signal.aborted) return null;
   const value = (r) => (r.status === "fulfilled" ? r.value : null);
   const contours = value(shakemap)?.data || null,
-    faultData = value(faults)?.data || null,
-    template = props.demo ? null : value(imagery)?.data?.template || null;
+    faultData = value(faults)?.data || null;
   faultCount.value = faultData?.features.length || 0;
-  photo.value = value(photos)?.data?.photos?.[0] || null;
+  photos.value = value(placePhotos)?.data?.photos || [];
+  photosLoading.value = false;
   legend.value = intensityLegend(contours);
   status.value = {
     satellite: "disponible",
     relief: "disponible",
-    imagery: props.demo || template ? "disponible" : "indisponible",
     shakemap: !contours
       ? "indisponible"
       : contours.features.length
@@ -89,7 +89,7 @@ async function fetchLayers(ev) {
         ? "disponible"
         : "vacía",
   };
-  return { contours, faultData, template };
+  return { contours, faultData };
 }
 
 function applyVisibility() {
@@ -113,7 +113,6 @@ async function open(ev) {
   const center = ev.coordinates.slice(0, 2);
   const style = quakeMapStyle({
     demo: props.demo,
-    imagery: data.template,
     center,
     shakemap: data.contours,
     faults: data.faultData,
@@ -123,9 +122,7 @@ async function open(ev) {
       map.value = new maplibregl.Map({
         container: el.value,
         style,
-        center,
-        zoom: 2.4,
-        pitch: 0,
+        ...departureCamera(center),
         maxPitch: 75,
         // La atribución completa queda tras el botón (i) de MapLibre, sin tapar el mapa.
         attributionControl: { compact: true },
@@ -154,6 +151,7 @@ async function open(ev) {
   } else {
     map.value.setStyle(style);
     await new Promise((resolve) => map.value.once("style.load", resolve));
+    map.value.jumpTo(departureCamera(center));
   }
   const pin = document.createElement("div");
   pin.className = "quake-pin";
@@ -222,40 +220,12 @@ onBeforeUnmount(() => {
         <strong>{{ event.place }}</strong>
         <span>M {{ event.magnitude ?? "sin determinar" }}</span>
       </header>
-      <figure v-if="photo" class="quake-map-photo">
-        <img
-          :src="photo.url"
-          :alt="photo.alt || event.place"
-          loading="lazy"
-          referrerpolicy="no-referrer"
-        />
-        <figcaption>
-          Foto de
-          <a
-            :href="photo.author_url || photo.page_url"
-            target="_blank"
-            rel="noopener"
-            >{{ photo.author || "autor desconocido" }}</a
-          >
-          en
-          <a :href="photo.page_url" target="_blank" rel="noopener">{{
-            photo.provider
-          }}</a>
-          <template v-if="photo.license">
-            ·
-            <a
-              v-if="photo.license_url"
-              :href="photo.license_url"
-              target="_blank"
-              rel="noopener license"
-              >{{ photo.license }}</a><span v-else>{{ photo.license }}</span>
-          </template>
-          <span v-if="photo.distance_km != null">
-            · a {{ photo.distance_km.toLocaleString("es-CL") }} km del
-            epicentro</span
-          >
-        </figcaption>
-      </figure>
+      <PlaceImage
+        :photos="photos"
+        :center="event.coordinates.slice(0, 2)"
+        :demo="demo"
+        :loading="photosLoading"
+      />
       <div class="quake-map-actions">
         <button @click="switchView">
           {{ tilted ? "Vista cenital" : "Vista 3D" }}
@@ -305,7 +275,18 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   z-index: 3;
-  background: #0b1220;
+  /* Espacio detrás del globo de MapLibre (su lienzo es transparente fuera de la Tierra). */
+  background:
+    radial-gradient(circle at 50% 50%, #0d1730 0%, #05070f 55%, #020308 100%),
+    #020308;
+}
+.quake-map::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/maps/star-sky.jpg") center / cover;
+  opacity: 0.35;
+  pointer-events: none;
 }
 .quake-map-canvas {
   position: absolute;
@@ -371,21 +352,6 @@ onBeforeUnmount(() => {
   height: 4px;
   margin-right: 4px;
   vertical-align: middle;
-}
-.quake-map-photo {
-  margin: 0 0 8px;
-}
-.quake-map-photo img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border-radius: 8px;
-}
-.quake-map-photo figcaption {
-  margin-top: 4px;
-  font-size: 0.72rem;
-  color: var(--muted);
 }
 .quake-map-actions {
   display: flex;

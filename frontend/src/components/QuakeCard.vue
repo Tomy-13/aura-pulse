@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import { api, latestRequest } from "../services/api.js";
+import PlaceImage from "./PlaceImage.vue";
 import {
   cityLabel,
   dayBars,
@@ -23,7 +24,7 @@ defineEmits(["close", "map"]);
 const card = ref(null),
   extra = shallowRef(null),
   photos = shallowRef([]),
-  photoIndex = ref(0),
+  photosLoading = ref(false),
   failed = ref(false),
   detailRequest = latestRequest(),
   photoRequest = latestRequest();
@@ -33,7 +34,7 @@ watch(
   (id) => {
     extra.value = null;
     photos.value = [];
-    photoIndex.value = 0;
+    photosLoading.value = !props.detail.demo;
     failed.value = false;
     // El panel se desplaza: la ficha queda a la vista al elegir un sismo.
     nextTick(() => card.value?.scrollIntoView({ block: "nearest" }));
@@ -53,8 +54,11 @@ watch(
         (signal) => api(path + "/photo", {}, signal),
         (response) => {
           photos.value = response.data?.photos || [];
+          photosLoading.value = false;
         },
-        () => {},
+        () => {
+          photosLoading.value = false;
+        },
       );
   },
   { immediate: true },
@@ -63,11 +67,6 @@ onBeforeUnmount(() => {
   detailRequest.cancel();
   photoRequest.cancel();
 });
-const photo = computed(() => photos.value[photoIndex.value]);
-const next = (step) => {
-  photoIndex.value =
-    (photoIndex.value + step + photos.value.length) % photos.value.length;
-};
 const local = (d) => new Date(d).toLocaleString("es-CL");
 const sequence = computed(() => extra.value?.sequence),
   bars = computed(() => dayBars(sequence.value?.after.per_day || []));
@@ -77,45 +76,12 @@ const sequence = computed(() => extra.value?.sequence),
     <button class="close" aria-label="Cerrar ficha" @click="$emit('close')">
       ×
     </button>
-    <figure v-if="photo" class="place-photo">
-      <img
-        :src="photo.url"
-        :alt="photo.alt"
-        loading="lazy"
-        referrerpolicy="no-referrer"
-      />
-      <figcaption>
-        Foto de
-        <a
-          :href="photo.author_url || photo.page_url"
-          target="_blank"
-          rel="noopener"
-          >{{ photo.author || "autor desconocido" }}</a
-        >
-        en
-        <a :href="photo.page_url" target="_blank" rel="noopener">{{
-          photo.provider
-        }}</a>
-        <template v-if="photo.license">
-          ·
-          <a
-            v-if="photo.license_url"
-            :href="photo.license_url"
-            target="_blank"
-            rel="noopener license"
-            >{{ photo.license }}</a><span v-else>{{ photo.license }}</span>
-        </template>
-        <span v-if="photo.distance_km != null">
-          · a {{ photo.distance_km.toLocaleString("es-CL") }} km del
-          epicentro</span
-        >
-        <span v-if="photos.length > 1" class="photo-nav">
-          <button aria-label="Foto anterior" @click="next(-1)">‹</button>
-          {{ photoIndex + 1 }}/{{ photos.length }}
-          <button aria-label="Foto siguiente" @click="next(1)">›</button>
-        </span>
-      </figcaption>
-    </figure>
+    <PlaceImage
+      :photos="photos"
+      :center="detail.coordinates.slice(0, 2)"
+      :demo="detail.demo"
+      :loading="photosLoading"
+    />
     <small>Ficha sísmica · USGS</small>
     <h3>{{ detail.place }}</h3>
     <button class="quake-map-open" @click="$emit('map')">
@@ -236,35 +202,6 @@ const sequence = computed(() => extra.value?.sequence),
   top: 6px;
   right: 6px;
   z-index: 1;
-}
-.place-photo {
-  margin: 0 0 8px;
-}
-.place-photo figcaption a {
-  display: inline;
-  margin: 0;
-}
-.place-photo img {
-  display: block;
-  width: 100%;
-  height: 130px;
-  object-fit: cover;
-  border-radius: 10px;
-}
-.place-photo figcaption {
-  margin-top: 3px;
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-.photo-nav {
-  float: right;
-}
-.photo-nav button {
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  padding: 0 4px;
 }
 .tsunami {
   padding: 5px 8px;

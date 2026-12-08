@@ -300,7 +300,7 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     ENV["PEXELS_API_KEY"] = nil
     ENV["UNSPLASH_ACCESS_KEY"] = nil
     # Sin claves y sin fotos de Commons cerca: la ficha se muestra sin foto.
-    with_http(->(url, **) { url.include?("commons") ? { "query" => { "geosearch" => [] } }.to_json : raise("sin claves no se pide") }) do
+    with_http(->(url, **) { url.include?("commons") || url.include?("wikidata") ? { "query" => { "geosearch" => [] } }.to_json : raise("sin claves no se pide") }) do
       get "/api/v1/layers/earthquakes/main/photo"
     end
     assert_response :service_unavailable
@@ -312,7 +312,7 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
                             { "src" => { "large" => "https://evil.example/b.jpg" }, "url" => "https://www.pexels.com/photo/2/" }] }
     queries = []
     with_http(lambda { |url, query: nil, headers: nil, **|
-      next({ "query" => { "geosearch" => [] } }.to_json) if url.include?("commons")
+      next({ "query" => { "geosearch" => [] } }.to_json) if url.include?("commons") || url.include?("wikidata")
       queries << [url, query&.fetch(:query), headers]
       pexels.to_json if url.include?("pexels")
     }) do
@@ -329,7 +329,7 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
                                  "user" => { "name" => "Luis", "links" => { "html" => "https://unsplash.com/@luis" } }, "width" => 900, "height" => 600 }] }
     tracked = []
     with_http(lambda { |url, headers: nil, **|
-      next({ "query" => { "geosearch" => [] } }.to_json) if url.include?("commons")
+      next({ "query" => { "geosearch" => [] } }.to_json) if url.include?("commons") || url.include?("wikidata")
       next({ "photos" => [] }.to_json) if url.include?("pexels")
       next unsplash.to_json if url.include?("search/photos")
       tracked << [url, headers]
@@ -350,6 +350,15 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
   test "la consulta de foto quita la distancia y el rumbo" do
     assert_equal "Coquimbo, Chile", PlacePhotos.query("10 km SW of Coquimbo, Chile")
     assert_equal "Kermadec Islands region", PlacePhotos.query("Kermadec Islands region")
+  end
+
+  test "la localidad de referencia sale del texto de USGS, con su distancia declarada" do
+    assert_equal({ name: "Kokopo", region: "Papua New Guinea", km: 120.0 }, PlacePhotos.reference("120 km SSW of Kokopo, Papua New Guinea"))
+    assert_equal({ name: "Fiji Islands", region: nil, km: nil }, PlacePhotos.reference("south of the Fiji Islands"))
+    assert_equal({ name: "Kermadec Islands", region: nil, km: nil }, PlacePhotos.reference("Kermadec Islands region"))
+    # Gran círculo con el radio medio IUGG: 1° de meridiano son 2πR/360 = 111,195 km.
+    assert_equal 111.2, PlacePhotos.distance_km(0, 0, 1, 0)
+    assert_equal 0.0, PlacePhotos.distance_km(-29.3, -177.8, -29.3, -177.8)
   end
 
   test "fallas activas de GEM por caja, con antimeridiano y sin red" do
@@ -448,24 +457,27 @@ class PlacePhotosCommonsTest < ActionDispatch::IntegrationTest
                         "mag" => mag, "place" => "Kermadec Islands region", "type" => "earthquake" } }
   end
 
+  # Epicentro de prueba en (-29.3, -177.8): 0,0108° de latitud son 1,2 km.
   NEARBY = { "query" => { "geosearch" => [
-    { "title" => "File:Bahía cercana.jpg", "dist" => 1200.4 },
-    { "title" => "File:Mapa de la región.png", "dist" => 300 },
-    { "title" => "File:Sin licencia.jpg", "dist" => 2000 },
-    { "title" => "File:Host ajeno.jpg", "dist" => 2500 },
-    { "title" => "File:Cerro lejano.jpg", "dist" => 8000 }
+    { "title" => "File:Bahía cercana.jpg", "dist" => 1200.4, "lat" => -29.3108, "lon" => -177.8 },
+    { "title" => "File:Mapa de la región.png", "dist" => 300, "lat" => -29.3027, "lon" => -177.8 },
+    { "title" => "File:ISS043-E-3962 - View of Earth.jpg", "dist" => 400, "lat" => -29.3036, "lon" => -177.8 },
+    { "title" => "File:Sin licencia.jpg", "dist" => 2000, "lat" => -29.318, "lon" => -177.8 },
+    { "title" => "File:Host ajeno.jpg", "dist" => 2500, "lat" => -29.3225, "lon" => -177.8 },
+    { "title" => "File:Cerro lejano.jpg", "dist" => 8000, "lat" => -29.372, "lon" => -177.8 }
   ] } }.freeze
 
-  def image(title, url, license: "CC BY-SA 4.0", width: 1280)
+  def image(title, url, license: "CC BY-SA 4.0", width: 1280, original: 4000, categories: "Coasts of New Zealand")
     { "title" => title, "imageinfo" => [{
-      "mime" => "image/jpeg", "thumburl" => url, "thumbwidth" => width, "thumbheight" => 720,
+      "mime" => "image/jpeg", "thumburl" => url, "thumbwidth" => width, "thumbheight" => 720, "width" => original,
       # Commons devuelve las URL codificadas ("Bah%C3%ADa"), como aquí.
       "descriptionurl" => "https://commons.wikimedia.org/wiki/#{ERB::Util.url_encode(title.tr(' ', '_'))}",
       "extmetadata" => {
         "LicenseShortName" => license && { "value" => license },
         "LicenseUrl" => { "value" => "https://creativecommons.org/licenses/by-sa/4.0" },
         "Artist" => { "value" => '<a href="https://commons.wikimedia.org/wiki/User:Ana">Ana &amp; Luis</a>' },
-        "ObjectName" => { "value" => title.delete_prefix("File:").sub(/\.jpg\z/, "") }
+        "ObjectName" => { "value" => title.delete_prefix("File:").sub(/\.jpg\z/, "") },
+        "Categories" => { "value" => categories }
       }.compact
     }] }
   end
@@ -489,6 +501,8 @@ class PlacePhotosCommonsTest < ActionDispatch::IntegrationTest
     calls = []
     with_http(lambda { |url, query: nil, headers: nil, **|
       calls << { url: url, query: query, headers: headers }
+      # Faltan fotos para llegar a 3: se busca la localidad, que no aparece en Wikidata.
+      next({ "search" => [], "query" => { "search" => [] } }.to_json) if url == PlacePhotos::WIKIDATA
       raise "no debe pedirse" unless url == PlacePhotos::COMMONS
       query[:list] == "geosearch" ? NEARBY.to_json : images.to_json
     }) do
@@ -509,7 +523,67 @@ class PlacePhotosCommonsTest < ActionDispatch::IntegrationTest
     assert_equal "-29.3|-177.8", geosearch[:query][:gscoord]
     assert_equal PlacePhotos::USER_AGENT, geosearch[:headers]
     refute calls.second[:query][:titles].include?("Mapa")
+    refute calls.second[:query][:titles].include?("ISS043"), "las fotos desde la EEI no muestran el lugar"
+    assert_equal "Kermadec Islands", calls.find { |c| c[:query][:action] == "wbsearchentities" }[:query][:search]
+    assert calls.all? { |c| c[:headers] == PlacePhotos::USER_AGENT }
     assert_equal PlacePhotos::SOURCE, response.parsed_body.dig("meta", "source")
+  ensure
+    keys.each { |k| ENV[k] = previous[k] }
+  end
+
+  test "sin fotos junto al epicentro se usan las de la localidad de USGS que está a la distancia declarada" do
+    keys = %w[PEXELS_API_KEY UNSPLASH_ACCESS_KEY]
+    previous = ENV.to_h.slice(*keys)
+    keys.each { |k| ENV[k] = nil }
+    # Epicentro en el mar a 120 km de Kokopo (-4.35, 152.27): 1,0791° de latitud al sur.
+    row = quake("png", 152.27, -5.4291)
+    row["properties"]["place"] = "120 km S of Kokopo, Papua New Guinea"
+    UsgsSyncService.ingest([row])
+    point = ->(lat, lng) { { "mainsnak" => { "datavalue" => { "value" => { "latitude" => lat, "longitude" => lng } } } } }
+    file = ->(name) { [{ "mainsnak" => { "datavalue" => { "value" => name } } }] }
+    entities = { "entities" => {
+      # Homónimo a 500 km con imagen: no coincide con los 120 km de USGS y se descarta.
+      "Q2" => { "claims" => { "P625" => [point.(-0.9, 152.27)], "P18" => file.("Otro Kokopo.jpg") } },
+      "Q1" => { "claims" => { "P625" => [point.(-4.35, 152.27)], "P18" => file.("Kokopo harbour.jpg") } },
+      "Q3" => { "claims" => {} }
+    } }
+    local = { "query" => { "geosearch" => [
+      { "title" => "File:Iguana de Rabaul.jpg", "lat" => -4.3, "lon" => 152.27 },
+      { "title" => "File:Calle de Kokopo.jpg", "lat" => -4.36, "lon" => 152.27 },
+      { "title" => "File:Desde la estación.jpg", "lat" => -4.35, "lon" => 152.27 }
+    ] } }
+    infos = { "query" => {
+      "normalized" => [{ "from" => "File:Kokopo_harbour.jpg", "to" => "File:Kokopo harbour.jpg" }],
+      "pages" => {
+        "1" => image("File:Kokopo harbour.jpg", "https://upload.wikimedia.org/k.jpg", categories: "Kokopo|Harbours of Papua New Guinea"),
+        "2" => image("File:Iguana de Rabaul.jpg", "https://upload.wikimedia.org/i.jpg", categories: "Media from iNaturalist|Iguanidae"),
+        "3" => image("File:Calle de Kokopo.jpg", "https://upload.wikimedia.org/c.jpg", categories: "Streets in Kokopo"),
+        "4" => image("File:Desde la estación.jpg", "https://upload.wikimedia.org/e.jpg", categories: "PD NASA|Kokopo"),
+        "5" => image("File:Miniatura.jpg", "https://upload.wikimedia.org/m.jpg", original: 400)
+      } } }
+    searched = []
+    with_http(lambda { |url, query: nil, **|
+      if url == PlacePhotos::WIKIDATA
+        searched << query
+        next({ "search" => [{ "id" => "Q2" }, { "id" => "Q1" }] }.to_json) if query[:action] == "wbsearchentities"
+        next({ "query" => { "search" => [{ "title" => "Q1" }, { "title" => "Q3" }] } }.to_json) if query[:list] == "search"
+        next entities.to_json
+      end
+      next infos.to_json if query[:prop] == "imageinfo"
+      # Junto al epicentro (en el mar) no hay fotos; junto a Kokopo sí.
+      query[:gscoord].start_with?("-5.4291") ? { "query" => { "geosearch" => [] } }.to_json : local.to_json
+    }) do
+      get "/api/v1/layers/earthquakes/png/photo"
+    end
+    assert_response :success
+    photos = response.parsed_body.dig("data", "photos")
+    # Sin la iguana (iNaturalist) ni la imagen de la NASA; primero la imagen curada de Wikidata.
+    assert_equal ["https://upload.wikimedia.org/k.jpg", "https://upload.wikimedia.org/c.jpg"], photos.pluck("url")
+    assert_equal ["Kokopo"], photos.pluck("near").uniq
+    assert_equal 120.0, photos.first["distance_km"]
+    assert_equal 118.9, photos.second["distance_km"]
+    assert_equal "Kokopo Papua New Guinea", searched.find { |q| q[:list] == "search" }[:srsearch]
+    assert_equal "Q2|Q1|Q3", searched.find { |q| q[:action] == "wbgetentities" }[:ids]
   ensure
     keys.each { |k| ENV[k] = previous[k] }
   end

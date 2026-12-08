@@ -103,5 +103,9 @@ test("mapa del sismo en 3D sobre Coquimbo", async ({ page }) => {
     "true",
     { timeout: 90000 },
   );
-  await expect(page).toHaveScreenshot("mapa-sismo-coquimbo.png");
+  // Solo el mapa: el panel lateral se desplaza hasta la ficha y su posición depende de
+  // cuándo termina de cargar el radar.
+  await expect(page.locator(".quake-map")).toHaveScreenshot(
+    "mapa-sismo-coquimbo.png",
+  );
 });

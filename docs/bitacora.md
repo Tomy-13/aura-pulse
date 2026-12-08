@@ -51,8 +51,13 @@ Funciona en local. Aún no está en `main`.
 
 ### Pendiente
 
-1. **Una referencia visual es intermitente** en la suite e2e completa: 2 de 3 ejecuciones fallaron con un 3–5 % de píxeles distintos. Por separado pasa. Hay que encontrarla con `npm run test:e2e:docker -- visual --repeat-each=3 --reporter=list` y hacerla determinista. Después, avanzar `main` hasta `feat/quake-map` (fast-forward).
-2. **Punto 2:** claves `PEXELS_API_KEY` y `UNSPLASH_ACCESS_KEY` solo en el servidor (`.env` ignorado), verificadas de punta a punta. Sin claves, la ficha funciona sin foto.
+1. **Referencia visual intermitente: resuelta.** Era `mapa-sismo-coquimbo`. El mapa salía idéntico, pero el panel lateral cambiaba de desplazamiento según cuándo terminara de cargar el radar (`scrollIntoView` de la ficha). La referencia ahora solo captura `.quake-map`, y pasa 8 de 8 con `--repeat-each=4`. Falta la última suite e2e completa y avanzar `main` hasta `feat/quake-map` (fast-forward).
+2. **Punto 2 + fotos de cualquier lugar**, decidido por Tomy el 2026-12-08: «Commons + precarga».
+   - `PlacePhotos` busca primero en Wikimedia Commons por las coordenadas del epicentro: geosearch en 10 km, sin claves, licencia y autor. Si no hay resultados, recurre a Pexels/Unsplash por nombre, solo si hay claves.
+   - La foto ya no depende de tener claves.
+   - Al ingerir USGS, los sismos M 4,5+ de las últimas 24 h encolan un job que precarga sus fotos.
+   - Se descartó Google Imágenes: es de pago, necesita una clave nueva y devuelve imágenes sin licencia.
+   - Claves `PEXELS_API_KEY` y `UNSPLASH_ACCESS_KEY` solo en el servidor (`.env` ignorado), verificadas de punta a punta.
 3. **Punto 3:** auditoría de rendimiento (GPU, `dispose`), accesibilidad, e2e de los flujos nuevos y seguridad de los endpoints.
    - Hallazgo: `QuakeDetails#demo` deriva la intensidad y los reportes «lo sentí» de la magnitud. Choca con la regla de no inventar datos.
 4. **Punto 4:** propuestas de valor para que Tomy elija:

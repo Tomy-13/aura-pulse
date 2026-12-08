@@ -175,14 +175,14 @@ const sequence = computed(() => extra.value?.sequence),
         <dd>{{ extra.status === "reviewed" ? "Revisado" : "Automático" }}</dd>
       </template>
     </dl>
-    <p v-if="extra && detail.demo" class="demo-note">
-      Sismo sintético de demostración: USGS no publica su intensidad, reportes
-      ni alerta PAGER, así que no se muestran.
-    </p>
     <p v-else-if="failed" role="status">
       Datos ampliados no disponibles por ahora.
     </p>
     <p v-else>Cargando datos ampliados…</p>
+    <p v-if="extra && detail.demo" class="demo-note">
+      Sismo sintético de demostración: USGS no publica su intensidad, reportes
+      ni alerta PAGER, así que no se muestran.
+    </p>
     <section v-if="extra?.nearby_cities?.length">
       <h4>Ciudades cercanas</h4>
       <ul class="cities">

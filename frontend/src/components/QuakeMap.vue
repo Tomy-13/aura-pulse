@@ -146,6 +146,11 @@ async function open(ev) {
     );
     map.value.addControl(new maplibregl.ScaleControl(), "bottom-left");
     await new Promise((resolve) => map.value.once("load", resolve));
+    // MapLibre abre la atribución compacta al cargar y solo la pliega al arrastrar: en pantallas
+    // estrechas tapa el mapa. Se pliega desde el inicio; el botón ⓘ la sigue mostrando entera.
+    const credits = el.value.querySelector(".maplibregl-ctrl-attrib");
+    credits?.classList.remove("maplibregl-compact-show");
+    credits?.removeAttribute("open");
   } else {
     map.value.setStyle(style);
     await new Promise((resolve) => map.value.once("style.load", resolve));

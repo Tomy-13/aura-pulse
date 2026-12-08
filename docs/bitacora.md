@@ -4,6 +4,19 @@ Registro de trabajo para retomar entre sesiones (Claude Code y Codex). Cada entr
 
 Flujo acordado con Tomy: commit y push directo a `main` cuando el trabajo está verificado. El trabajo en curso va en una rama (`feat/...`) que se sube con frecuencia como punto de control.
 
+## 2026-12-08 · Desarrollo con datos reales · rama `feat/audit`
+
+Tomy decidió trabajar sobre datos reales. El stack `aura-real` (web 5173, API 3016) se usa para desarrollar y revisar. `aura-demo` (5185, 3015) queda solo para los tests. Ver «Cómo correr» en CLAUDE.md.
+
+Primera verificación en vivo, con el sismo `us6000ugyx`, M 4,5 a 11 km al SO de Camargo, Bolivia:
+- La ficha trae datos de USGS: magnitud mb, 79 estaciones, estado revisado.
+- La foto viene de Commons, de dominio público, a 1,7 km del epicentro.
+- El mapa muestra teselas reales de EOX y Mapterhorn y 69 fallas de GEM. ShakeMap no existe para este sismo (503 esperado).
+
+Dos fallos que solo se veían fuera de demo:
+- La ficha mostraba «Cargando datos ampliados…» con los datos ya cargados: el aviso de demo había quedado en medio de la cadena `v-if`/`v-else`. Corregido.
+- La atribución compacta de MapLibre se abría al cargar y tapaba el mapa en pantallas estrechas. Ahora se pliega al cargar (botón ⓘ). Se regeneró la referencia `mapa-sismo-coquimbo` y se revisó.
+
 ## 2026-12-08 · Auditoría (punto 3) · rama `feat/audit`
 
 ### Hecho

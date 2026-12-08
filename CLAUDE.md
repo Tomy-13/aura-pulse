@@ -90,7 +90,19 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
 
 ## Cómo correr
 
-El stack de desarrollo en modo demo usa los puertos que esperan los tests: web 5185 y API 3015.
+Se desarrolla y se revisa con **datos reales** (decisión de Tomy del 2026-12-08). El modo demo queda solo para los tests y las capturas de referencia. Los dos stacks conviven, con proyectos y volúmenes separados.
+
+Stack real: web 5173 y API 3016.
+
+```bash
+COMPOSE_PROJECT_NAME=aura-real AURA_DEMO=0 API_PORT=3016 \
+  docker compose -f docker-compose.yml -f compose.dev.yml up -d db api worker
+cd frontend && API_TARGET=http://127.0.0.1:3016 npm run dev -- --port 5173 --strictPort
+```
+
+La primera sincronización de USGS tarda uno o dos minutos. Al validar un cambio visual, revísalo también con un sismo real. Algunos fallos solo aparecen fuera de demo, porque en demo no hay foto ni ShakeMap y la ficha muestra otra rama.
+
+El stack de tests en modo demo usa los puertos que esperan los tests: web 5185 y API 3015.
 
 ```bash
 export COMPOSE_PROJECT_NAME=aura-demo AURA_DEMO=1 WEB_PORT=5185 API_PORT=3015

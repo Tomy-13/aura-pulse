@@ -2,6 +2,9 @@ class UsgsSyncService
   FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson"
   HOURLY = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson"
   CATALOG = "https://earthquake.usgs.gov/fdsnws/event/1/query"
+  # Sismos que reciben fotos del lugar precargadas al llegar (los recientes y notables).
+  PHOTO_MAGNITUDE = 4.5
+  PHOTO_WINDOW = 1.day
 
   def self.call
     state = ProviderSnapshot.create_or_find_by!(key: "usgs")
@@ -9,7 +12,8 @@ class UsgsSyncService
       last_full = state.payload&.fetch("full_month_at", nil)
       need_month = last_full.nil? || Time.iso8601(last_full) < 1.day.ago || state.fetched_at.nil? || state.fetched_at < 50.minutes.ago
       body = Observatory.demo? ? Rails.root.join("data/demo-earthquakes.json").read : ProviderHttp.read(need_month ? FEED : HOURLY)
-      ingest(JSON.parse(body).fetch("features"))
+      rows = ingest(JSON.parse(body).fetch("features"))
+      prefetch_photos(rows)
       state.update!(payload: { full_month_at: need_month ? Time.current.iso8601 : last_full }, fetched_at: Time.current, error: nil)
     end
   rescue StandardError => error
@@ -56,5 +60,20 @@ class UsgsSyncService
     updates = columns.map { |name| "#{name}=EXCLUDED.#{name}" }.join(",")
     sql = "#{updates},updated_at=CURRENT_TIMESTAMP WHERE earthquakes.source_updated_at IS NULL OR EXCLUDED.source_updated_at > earthquakes.source_updated_at"
     Earthquake.upsert_all(rows, unique_by: :external_id, on_duplicate: Arel.sql(sql)) unless rows.empty?
+    rows
+  end
+
+  # Encola la búsqueda de fotos de los sismos nuevos M 4,5+ de las últimas 24 horas, separados
+  # 5 s entre sí. El registro del snapshot se crea al encolar: las sincronizaciones siguientes
+  # (cada 3 minutos) no vuelven a encolar el mismo sismo. La importación histórica no precarga.
+  def self.prefetch_photos(rows)
+    return if Observatory.demo?
+    recent = rows.select { |r| r[:magnitude].to_f >= PHOTO_MAGNITUDE && r[:occurred_at] > PHOTO_WINDOW.ago }
+    known = ProviderSnapshot.where(key: recent.map { |r| "photos:#{r[:external_id]}" }).pluck(:key)
+    fresh = recent.reject { |r| known.include?("photos:#{r[:external_id]}") }
+    fresh.each_with_index do |r, i|
+      ProviderSnapshot.create_or_find_by!(key: "photos:#{r[:external_id]}")
+      PrefetchPlacePhotosJob.set(wait: (i * 5).seconds).perform_later(r[:external_id])
+    end
   end
 end

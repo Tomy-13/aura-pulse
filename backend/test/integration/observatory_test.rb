@@ -2,6 +2,7 @@ require "test_helper"
 
 
 class ObservatoryTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
   setup do
     Observatory.import_countries if ActiveRecord::Base.connection.select_value("SELECT count(*) FROM countries").zero?
     @now = Time.utc(2026,12,7,12)
@@ -294,8 +295,12 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     Earthquake.where(external_id: "main").update_all(place: "10 km SW of Coquimbo, Chile")
     ENV["PEXELS_API_KEY"] = nil
     ENV["UNSPLASH_ACCESS_KEY"] = nil
-    get "/api/v1/layers/earthquakes/main/photo"
+    # Sin claves y sin fotos de Commons cerca: la ficha se muestra sin foto.
+    with_http(->(url, **) { url.include?("commons") ? { "query" => { "geosearch" => [] } }.to_json : raise("sin claves no se pide") }) do
+      get "/api/v1/layers/earthquakes/main/photo"
+    end
     assert_response :service_unavailable
+    ProviderSnapshot.where("key LIKE 'photos:%'").delete_all
     ENV["PEXELS_API_KEY"] = "pexels-secret"
     ENV["UNSPLASH_ACCESS_KEY"] = "unsplash-secret"
     pexels = { "photos" => [{ "src" => { "large" => "https://images.pexels.com/a.jpg" }, "url" => "https://www.pexels.com/photo/1/", "width" => 800, "height" => 500,
@@ -303,6 +308,7 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
                             { "src" => { "large" => "https://evil.example/b.jpg" }, "url" => "https://www.pexels.com/photo/2/" }] }
     queries = []
     with_http(lambda { |url, query: nil, headers: nil, **|
+      next({ "query" => { "geosearch" => [] } }.to_json) if url.include?("commons")
       queries << [url, query&.fetch(:query), headers]
       pexels.to_json if url.include?("pexels")
     }) do
@@ -319,6 +325,7 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
                                  "user" => { "name" => "Luis", "links" => { "html" => "https://unsplash.com/@luis" } }, "width" => 900, "height" => 600 }] }
     tracked = []
     with_http(lambda { |url, headers: nil, **|
+      next({ "query" => { "geosearch" => [] } }.to_json) if url.include?("commons")
       next({ "photos" => [] }.to_json) if url.include?("pexels")
       next unsplash.to_json if url.include?("search/photos")
       tracked << [url, headers]
@@ -399,6 +406,139 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     with_http(->(*, **) { raise "sin red" }) { get "/api/v1/layers/earthquakes/main/shakemap" }
     assert_response :service_unavailable
     assert_equal "unavailable", response.parsed_body.dig("meta", "status")
+  ensure
+    ENV["AURA_DEMO"] = previous
+  end
+end
+
+class PlacePhotosCommonsTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
+
+  def with_http(replacement)
+    original = ProviderHttp.method(:read)
+    ProviderHttp.define_singleton_method(:read, replacement)
+    yield
+  ensure
+    ProviderHttp.define_singleton_method(:read, original)
+  end
+
+  def quake(id, lng, lat, mag: 5.6, hours: 1)
+    now = Time.current
+    { "id" => id, "geometry" => { "coordinates" => [lng, lat, 30] },
+      "properties" => { "time" => ((now - hours.hours).to_f * 1000).to_i, "updated" => (now.to_f * 1000).to_i,
+                        "mag" => mag, "place" => "Kermadec Islands region", "type" => "earthquake" } }
+  end
+
+  NEARBY = { "query" => { "geosearch" => [
+    { "title" => "File:Bahía cercana.jpg", "dist" => 1200.4 },
+    { "title" => "File:Mapa de la región.png", "dist" => 300 },
+    { "title" => "File:Sin licencia.jpg", "dist" => 2000 },
+    { "title" => "File:Host ajeno.jpg", "dist" => 2500 },
+    { "title" => "File:Cerro lejano.jpg", "dist" => 8000 }
+  ] } }.freeze
+
+  def image(title, url, license: "CC BY-SA 4.0", width: 1280)
+    { "title" => title, "imageinfo" => [{
+      "mime" => "image/jpeg", "thumburl" => url, "thumbwidth" => width, "thumbheight" => 720,
+      # Commons devuelve las URL codificadas ("Bah%C3%ADa"), como aquí.
+      "descriptionurl" => "https://commons.wikimedia.org/wiki/#{ERB::Util.url_encode(title.tr(' ', '_'))}",
+      "extmetadata" => {
+        "LicenseShortName" => license && { "value" => license },
+        "LicenseUrl" => { "value" => "https://creativecommons.org/licenses/by-sa/4.0" },
+        "Artist" => { "value" => '<a href="https://commons.wikimedia.org/wiki/User:Ana">Ana &amp; Luis</a>' },
+        "ObjectName" => { "value" => title.delete_prefix("File:").sub(/\.jpg\z/, "") }
+      }.compact
+    }] }
+  end
+
+  def infos
+    { "query" => { "pages" => {
+      "1" => image("File:Bahía cercana.jpg", "https://upload.wikimedia.org/a.jpg"),
+      "2" => image("File:Sin licencia.jpg", "https://upload.wikimedia.org/b.jpg", license: nil),
+      "3" => image("File:Host ajeno.jpg", "https://evil.example/c.jpg"),
+      "4" => image("File:Cerro lejano.jpg", "https://upload.wikimedia.org/d.jpg")
+    } } }
+  end
+
+  test "las fotos salen de Commons por coordenadas del epicentro, sin claves y con licencia" do
+    keys = %w[PEXELS_API_KEY UNSPLASH_ACCESS_KEY]
+    previous = ENV.to_h.slice(*keys)
+    keys.each { |k| ENV[k] = nil }
+    UsgsSyncService.ingest([quake("kermadec", -177.8, -29.3)])
+    # Variable local: el stub corre con self = ProviderHttp y no ve los métodos del test.
+    images = infos
+    calls = []
+    with_http(lambda { |url, query: nil, headers: nil, **|
+      calls << { url: url, query: query, headers: headers }
+      raise "no debe pedirse" unless url == PlacePhotos::COMMONS
+      query[:list] == "geosearch" ? NEARBY.to_json : images.to_json
+    }) do
+      get "/api/v1/layers/earthquakes/kermadec/photo"
+    end
+    assert_response :success
+    photos = response.parsed_body.dig("data", "photos")
+    # Por distancia; sin mapas, sin fotos sin licencia y sin hosts ajenos a Wikimedia.
+    assert_equal ["https://upload.wikimedia.org/a.jpg", "https://upload.wikimedia.org/d.jpg"], photos.pluck("url")
+    first = photos.first
+    assert_equal "Wikimedia Commons", first["provider"]
+    assert_equal "CC BY-SA 4.0", first["license"]
+    assert_equal "Ana & Luis", first["author"]
+    assert_equal "https://commons.wikimedia.org/wiki/User:Ana", first["author_url"]
+    assert_equal 1.2, first["distance_km"]
+    # La búsqueda usa las coordenadas (lat|lng), no el nombre, y se identifica ante Wikimedia.
+    geosearch = calls.first
+    assert_equal "-29.3|-177.8", geosearch[:query][:gscoord]
+    assert_equal PlacePhotos::USER_AGENT, geosearch[:headers]
+    refute calls.second[:query][:titles].include?("Mapa")
+    assert_equal PlacePhotos::SOURCE, response.parsed_body.dig("meta", "source")
+  ensure
+    keys.each { |k| ENV[k] = previous[k] }
+  end
+
+  test "si Commons falla y no hay respaldo no se cachea una lista vacía y se reintenta" do
+    keys = %w[PEXELS_API_KEY UNSPLASH_ACCESS_KEY]
+    previous = ENV.to_h.slice(*keys)
+    keys.each { |k| ENV[k] = nil }
+    UsgsSyncService.ingest([quake("busy", -71.3, -29.9)])
+    images = infos
+    with_http(->(*, **) { raise ProviderHttp::ResponseError, "HTTP 503" }) { get "/api/v1/layers/earthquakes/busy/photo" }
+    assert_response :service_unavailable
+    snapshot = ProviderSnapshot.find_by!(key: "photos:busy")
+    assert_nil snapshot.fetched_at
+    assert_equal "RuntimeError", snapshot.error
+    travel 31.seconds do
+      with_http(lambda { |url, query: nil, **| query[:list] == "geosearch" ? NEARBY.to_json : images.to_json }) do
+        get "/api/v1/layers/earthquakes/busy/photo"
+      end
+    end
+    assert_response :success
+  ensure
+    keys.each { |k| ENV[k] = previous[k] }
+  end
+
+  test "al sincronizar USGS se precargan las fotos de los sismos nuevos M 4,5+ una sola vez" do
+    feed = { "features" => [quake("nuevo", -71.3, -29.9, mag: 5.2), quake("menor", -71.3, -29.9, mag: 3.1),
+                            quake("antiguo", -71.3, -29.9, mag: 6.0, hours: 30)] }
+    with_http(->(*, **) { feed.to_json }) do
+      assert_enqueued_with(job: PrefetchPlacePhotosJob, args: ["nuevo"]) { UsgsSyncService.call }
+    end
+    assert_equal 1, enqueued_jobs.count { |j| j["job_class"] == "PrefetchPlacePhotosJob" }
+    # La siguiente sincronización (cada 3 minutos) no vuelve a encolar el mismo sismo.
+    clear_enqueued_jobs
+    with_http(->(*, **) { feed.to_json }) { UsgsSyncService.call }
+    assert_equal 0, enqueued_jobs.count { |j| j["job_class"] == "PrefetchPlacePhotosJob" }
+    # El trabajo deja las fotos listas para la ficha.
+    images = infos
+    with_http(lambda { |url, query: nil, **| query[:list] == "geosearch" ? NEARBY.to_json : images.to_json }) do
+      PrefetchPlacePhotosJob.perform_now("nuevo")
+    end
+    assert_equal 2, ProviderSnapshot.find_by!(key: "photos:nuevo").payload["photos"].size
+  end
+
+  test "en demostración no se precargan fotos ni se responde con fotos" do
+    previous, ENV["AURA_DEMO"] = ENV["AURA_DEMO"], "1"
+    UsgsSyncService.prefetch_photos([{ external_id: "x", magnitude: 7.0, occurred_at: Time.current }])
+    assert_no_enqueued_jobs
   ensure
     ENV["AURA_DEMO"] = previous
   end

@@ -96,6 +96,19 @@ const sequence = computed(() => extra.value?.sequence),
         <a :href="photo.page_url" target="_blank" rel="noopener">{{
           photo.provider
         }}</a>
+        <template v-if="photo.license">
+          ·
+          <a
+            v-if="photo.license_url"
+            :href="photo.license_url"
+            target="_blank"
+            rel="noopener license"
+            >{{ photo.license }}</a><span v-else>{{ photo.license }}</span>
+        </template>
+        <span v-if="photo.distance_km != null">
+          · a {{ photo.distance_km.toLocaleString("es-CL") }} km del
+          epicentro</span
+        >
         <span v-if="photos.length > 1" class="photo-nav">
           <button aria-label="Foto anterior" @click="next(-1)">‹</button>
           {{ photoIndex + 1 }}/{{ photos.length }}

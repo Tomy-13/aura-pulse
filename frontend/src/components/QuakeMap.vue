@@ -226,6 +226,19 @@ onBeforeUnmount(() => {
           <a :href="photo.page_url" target="_blank" rel="noopener">{{
             photo.provider
           }}</a>
+          <template v-if="photo.license">
+            ·
+            <a
+              v-if="photo.license_url"
+              :href="photo.license_url"
+              target="_blank"
+              rel="noopener license"
+              >{{ photo.license }}</a><span v-else>{{ photo.license }}</span>
+          </template>
+          <span v-if="photo.distance_km != null">
+            · a {{ photo.distance_km.toLocaleString("es-CL") }} km del
+            epicentro</span
+          >
         </figcaption>
       </figure>
       <div class="quake-map-actions">

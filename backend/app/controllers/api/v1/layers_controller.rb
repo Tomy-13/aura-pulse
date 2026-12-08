@@ -21,14 +21,18 @@ class Api::V1::LayersController < ApplicationController
     body = QuakeDetails.new(row).call
     render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
   end
-  # La foto no existe en demostración ni sin claves: la ficha se muestra sin ella.
+  # Fotos del lugar: Wikimedia Commons por coordenadas (sin claves) y Pexels/Unsplash como
+  # respaldo. En demostración los sismos son sintéticos y no hay foto; si no se encuentra
+  # ninguna, la ficha se muestra sin ella.
   def event_photo
     row = Earthquake.find_by(external_id: params[:external_id])
     return render json: { error: { code: "not_found", message: "Evento desconocido" } }, status: :not_found unless row
-    unless PlacePhotos.configured? && !Observatory.demo?
-      return render json: { data: nil, meta: { source: "Pexels · Unsplash", status: "unavailable", demo: Observatory.demo? } }, status: :service_unavailable
+    if Observatory.demo?
+      return render json: { data: nil, meta: { source: PlacePhotos::SOURCE, status: "unavailable", demo: true } }, status: :service_unavailable
     end
-    body = PlacePhotos.new(row.place).call.envelope("Pexels · Unsplash", "reference", 12.hours)
+    body = PlacePhotos.new(row).call.envelope(PlacePhotos::SOURCE, "reference", 12.hours)
+    photos = body[:data] && (body[:data]["photos"] || body[:data][:photos])
+    body[:meta][:status] = "unavailable" if photos.blank?
     render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
   end
   # Contornos de intensidad de ShakeMap para el mapa del sismo.

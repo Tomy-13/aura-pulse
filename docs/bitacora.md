@@ -4,11 +4,48 @@ Registro de trabajo para retomar entre sesiones (Claude Code y Codex). Cada entr
 
 Flujo acordado con Tomy: commit y push directo a `main` cuando el trabajo está verificado. El trabajo en curso va en una rama (`feat/...`) que se sube con frecuencia como punto de control.
 
+## 2026-12-08 · Fotos de cualquier lugar y claves (punto 2) · rama `feat/place-photos`
+
+### Hecho
+
+- **`PlacePhotos`** busca primero en Wikimedia Commons por las coordenadas del epicentro:
+  - geosearch en 10 km;
+  - imageinfo con licencia, autor, enlace a la licencia y distancia al epicentro;
+  - descarta mapas, escudos y banderas;
+  - solo JPEG o PNG de al menos 640 px servidos desde hosts de Wikimedia.
+
+  Si Commons no tiene fotos, recurre a Pexels y luego a Unsplash por nombre, solo si hay claves. Si Commons falla y no hay respaldo, no guarda una lista vacía durante 12 h: reintenta tras el cooldown de 30 s.
+- **Precarga:** `UsgsSyncService.call` encola `PrefetchPlacePhotosJob` para los sismos nuevos M 4,5+ de las últimas 24 h, una vez por sismo y espaciados 5 s. No precarga en demo ni en la importación histórica.
+- La ficha y el mapa muestran la licencia (con enlace) y «a X km del epicentro».
+- `.env.example`, README y CLAUDE.md actualizados.
+
+### Verificado
+
+- **Rails: 25/25.** Tests nuevos:
+  - Commons por coordenadas (filtros, orden, licencia y User-Agent);
+  - un fallo de Commons no se guarda como lista vacía;
+  - la precarga encola solo los sismos nuevos M 4,5+;
+  - en demo no se encola nada.
+- **Commons en vivo:** Coquimbo, San Pedro de Atacama, Kermadec y Nagano devuelven 3 fotos con licencia cada uno.
+- **Claves (punto 2), de punta a punta:**
+  - `.env` está ignorado en la raíz, en `backend/` y en `frontend/`, y nunca entró al historial; tampoco el valor de ninguna clave.
+  - Compose solo pasa las claves a los servicios de Rails (ancla `x-rails`), no al frontend.
+  - El frontend no menciona las claves. Un build con claves canario no contiene ninguna.
+  - `log/test.log` y los snapshots guardados no contienen los secretos de prueba.
+- `npm test` 22/22, lint 0 errores, formato y build correctos.
+
+### No verificado
+
+- Pexels y Unsplash con claves reales: no hay claves en esta máquina. Solo se probaron con stubs.
+- La precarga en el worker de Solid Queue en modo real: solo se probó con `ActiveJob::TestHelper`.
+
 ## 2026-12-08 · Mapa del sismo (punto 1) · rama `feat/quake-map`
 
 ### Estado
 
-Funciona en local. Aún no está en `main`.
+En `main` desde `a0a4e41`.
+
+No se verificó en el navegador el modo real de punta a punta (teselas en vivo de Mapterhorn y EOX, GIBS del día, ShakeMap real). Solo se probó con curl y con stubs.
 
 ### Hecho
 
@@ -51,13 +88,8 @@ Funciona en local. Aún no está en `main`.
 
 ### Pendiente
 
-1. **Referencia visual intermitente: resuelta.** Era `mapa-sismo-coquimbo`. El mapa salía idéntico, pero el panel lateral cambiaba de desplazamiento según cuándo terminara de cargar el radar (`scrollIntoView` de la ficha). La referencia ahora solo captura `.quake-map`, y pasa 8 de 8 con `--repeat-each=4`. Falta la última suite e2e completa y avanzar `main` hasta `feat/quake-map` (fast-forward).
-2. **Punto 2 + fotos de cualquier lugar**, decidido por Tomy el 2026-12-08: «Commons + precarga».
-   - `PlacePhotos` busca primero en Wikimedia Commons por las coordenadas del epicentro: geosearch en 10 km, sin claves, licencia y autor. Si no hay resultados, recurre a Pexels/Unsplash por nombre, solo si hay claves.
-   - La foto ya no depende de tener claves.
-   - Al ingerir USGS, los sismos M 4,5+ de las últimas 24 h encolan un job que precarga sus fotos.
-   - Se descartó Google Imágenes: es de pago, necesita una clave nueva y devuelve imágenes sin licencia.
-   - Claves `PEXELS_API_KEY` y `UNSPLASH_ACCESS_KEY` solo en el servidor (`.env` ignorado), verificadas de punta a punta.
+1. **Referencia visual intermitente: resuelta.** Era `mapa-sismo-coquimbo`. El mapa salía idéntico, pero el panel lateral cambiaba de desplazamiento según cuándo terminara de cargar el radar (`scrollIntoView` de la ficha). La referencia ahora solo captura `.quake-map`, y pasa 8 de 8 con `--repeat-each=4`.
+2. **Punto 2 + fotos de cualquier lugar: hecho** en `feat/place-photos` (ver la entrada de arriba). Lo decidió Tomy el 2026-12-08: «Commons + precarga». Se descartó Google Imágenes: es de pago, necesita una clave nueva y devuelve imágenes sin licencia.
 3. **Punto 3:** auditoría de rendimiento (GPU, `dispose`), accesibilidad, e2e de los flujos nuevos y seguridad de los endpoints.
    - Hallazgo: `QuakeDetails#demo` deriva la intensidad y los reportes «lo sentí» de la magnitud. Choca con la regla de no inventar datos.
 4. **Punto 4:** propuestas de valor para que Tomy elija:

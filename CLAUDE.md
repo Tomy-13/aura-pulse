@@ -25,6 +25,17 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
 - Con `ttl`, `cooldown` y `suspend_http` se controla la frecuencia de consulta y la suspensión ante errores HTTP.
 - `envelope(source, mode, ttl)` genera el contrato `{data, meta: {source, mode, status, fetched_at, demo}}`, donde `status` es `fresh`, `stale` o `unavailable`.
 - Las llamadas HTTP pasan por `ProviderHttp.read`, para que los tests puedan sustituirlo.
+  - En los tests, el stub (`with_http`) se ejecuta con `self = ProviderHttp`. Usa variables locales o constantes: un método del test lanza `NoMethodError`, y si el servicio lo rescata, el fallo se esconde.
+
+### Fotos del lugar
+
+`PlacePhotos` recibe el sismo y busca fotos para cualquier punto del planeta.
+
+- Primero busca en Wikimedia Commons por coordenadas: geosearch a menos de 10 km, ordenado por distancia, solo con licencia libre y hosts de Wikimedia. Usa el User-Agent propio (`USER_AGENT`).
+- Después recurre a Pexels y Unsplash por nombre, solo si hay claves.
+- Si Commons falla y no hay respaldo, lanza una excepción en vez de guardar una lista vacía durante 12 h.
+- `UsgsSyncService.call` precarga (`PrefetchPlacePhotosJob`) los sismos nuevos M 4,5+ de las últimas 24 h, una sola vez por sismo. La importación histórica no precarga.
+- Las claves `PEXELS_API_KEY` y `UNSPLASH_ACCESS_KEY` existen solo en los servicios de Rails, leídas de `.env` (ignorado por Git).
 
 ### Modo demo
 

@@ -15,7 +15,7 @@ class Api::V1::LayersController < ApplicationController
     snapshot = ProviderSnapshot.find_by(key: "usgs") || ProviderSnapshot.new
     render json: snapshot.envelope("USGS", "observed", 10.minutes).merge(data: EarthquakeQuery.serialize(row))
   end
-  %i[weather iss aircraft imagery].each do |action|
+  %i[weather iss aircraft imagery flight].each do |action|
     define_method(action) do
       body = EarthLayers.new(params).public_send(action)
       render json: body, status: body.dig(:meta,:status) == "unavailable" ? :service_unavailable : :ok

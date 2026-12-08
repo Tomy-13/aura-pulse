@@ -79,7 +79,30 @@ class EarthLayers
   def aircraft
     bbox = @input.bbox
     time = @input.time(:at, Observatory.now)
+    unless Observatory.demo?
+      snapshot = LiveAircraft.snapshot(bbox)
+      # Con una lectura reciente se sirve tráfico real; si los proveedores fallan se vuelve a la simulación.
+      if snapshot.payload.present? && snapshot.fetched_at&.after?(2.minutes.ago)
+        body = snapshot.envelope(snapshot.payload.fetch("provider"), "live", 15.seconds)
+        # Los proveedores cubren hasta 250 mn: en regiones mayores solo se ve el tráfico del centro.
+        body[:meta][:partial] = LiveAircraft.circle(bbox).last > LiveAircraft::MAX_RADIUS_NM
+        return body.merge(data: LiveAircraft.within(snapshot.payload.fetch("aircraft"), bbox))
+      end
+    end
     { data: SimulatedAircraft.positions(bbox,time), meta: { source: "Aura Pulse", status: "fresh", mode: "simulated", simulated_at: time, fetched_at: nil, demo: Observatory.demo? } }
+  end
+
+  # Ficha de un avión: modelo y fotografía (por matrícula ICAO) y ruta del indicativo, de adsbdb.com.
+  def flight
+    hex = @params[:hex].to_s.downcase
+    raise ArgumentError, "hex inválido" unless hex.match?(LiveAircraft::HEX)
+    callsign = @params[:callsign].to_s.upcase.presence
+    raise ArgumentError, "indicativo inválido" if callsign && !callsign.match?(/\A[A-Z0-9]{2,8}\z/)
+    return { data: { hex: hex, aircraft: nil, route: nil }, meta: { source: "adsbdb.com", mode: "demo", status: "fresh", fetched_at: nil, demo: true } } if Observatory.demo?
+    aircraft = AircraftDirectory.aircraft(hex).presence
+    route = callsign && AircraftDirectory.route(callsign).presence
+    status = aircraft.nil? && route.nil? ? "unavailable" : "fresh"
+    { data: { hex: hex, aircraft: aircraft, route: route }, meta: { source: "adsbdb.com", mode: "reference", status: status, fetched_at: Time.current, demo: false } }
   end
 
   private

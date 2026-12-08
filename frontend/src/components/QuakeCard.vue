@@ -170,9 +170,15 @@ const sequence = computed(() => extra.value?.sequence),
           >
         </dd>
       </template>
-      <dt>Estado</dt>
-      <dd>{{ extra.status === "reviewed" ? "Revisado" : "Automático" }}</dd>
+      <template v-if="extra.status">
+        <dt>Estado</dt>
+        <dd>{{ extra.status === "reviewed" ? "Revisado" : "Automático" }}</dd>
+      </template>
     </dl>
+    <p v-if="extra && detail.demo" class="demo-note">
+      Sismo sintético de demostración: USGS no publica su intensidad, reportes
+      ni alerta PAGER, así que no se muestran.
+    </p>
     <p v-else-if="failed" role="status">
       Datos ampliados no disponibles por ahora.
     </p>

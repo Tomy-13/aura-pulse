@@ -409,6 +409,21 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
   ensure
     ENV["AURA_DEMO"] = previous
   end
+
+  test "en demostración la ficha no deriva datos de la magnitud" do
+    UsgsSyncService.ingest([feature("main", -71.3, -29.9, days: 1, mag: 7.8), feature("after", -71.2, -29.8, days: 0, mag: 5.0)])
+    previous, ENV["AURA_DEMO"] = ENV["AURA_DEMO"], "1"
+    with_http(->(*, **) { raise "sin red" }) { get "/api/v1/layers/earthquakes/main/details" }
+    assert_response :success
+    data = response.parsed_body["data"]
+    %w[magnitude_type status significance stations gap_deg rms shaking felt pager_alert tsunami tectonic_summary].each do |field|
+      assert_nil data[field], "#{field} no tiene fuente en demostración"
+    end
+    assert_equal [], data["nearby_cities"]
+    assert_equal 1, data.dig("sequence", "after", "count")
+  ensure
+    ENV["AURA_DEMO"] = previous
+  end
 end
 
 class PlacePhotosCommonsTest < ActionDispatch::IntegrationTest

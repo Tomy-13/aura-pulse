@@ -68,19 +68,12 @@ class QuakeDetails
     nil
   end
 
-  # Datos determinísticos de la demostración: se derivan de la magnitud y no representan eventos reales.
+  # Los sismos de la demostración son sintéticos: USGS no publica para ellos intensidad, reportes,
+  # PAGER, estaciones ni ciudades cercanas. Nada se deriva de la magnitud; esos campos quedan
+  # indisponibles y solo la secuencia (calculada sobre el archivo local) tiene valor.
   def demo
-    magnitude = @row.magnitude.to_f
-    mmi = [[magnitude * 1.1, 1].max, 9].min
-    place = @row.place.to_s
-    { magnitude_type: "mww", status: "reviewed", significance: (magnitude**3).round, stations: 40 + (magnitude * 10).round,
-      gap_deg: 60, rms: 0.8,
-      shaking: { mmi: mmi.round(1), name: MMI_NAMES[mmi.round.clamp(1, 10)] },
-      felt: { reports: ((magnitude - 3) * 120).round.clamp(0, 4000), cdi: [mmi - 0.8, 1].max.round(1) },
-      pager_alert: magnitude >= 7 ? "orange" : "green", tsunami: magnitude >= 7.5,
-      intensity_image: nil,
-      nearby_cities: [{ name: place.split(",").first, distance_km: 12, direction: "N", population: nil }],
-      tectonic_summary: nil }
+    { magnitude_type: nil, status: nil, significance: nil, stations: nil, gap_deg: nil, rms: nil, shaking: nil,
+      felt: nil, pager_alert: nil, tsunami: nil, intensity_image: nil, nearby_cities: [], tectonic_summary: nil }
   end
 
   # Réplicas (7 días posteriores) y sismos previos (30 días anteriores) en un radio de 150 km, del archivo local.

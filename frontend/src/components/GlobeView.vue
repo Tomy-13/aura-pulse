@@ -4,7 +4,6 @@ import { addCelestialSky } from "../services/celestialSky.js";
 import { equatorialToGlobe } from "../services/sun.js";
 import { addEarthquakeMarkers } from "../services/earthquakeMarkers.js";
 import { addEarthSurface } from "../services/earthSurface.js";
-import { addImageryBlend, compositeOverBase } from "../services/nasaImagery.js";
 import { bleedCanvas, bleedFov } from "../services/bleed.js";
 // Campo de visión por defecto de globe.gl, que define el encuadre de cada altitud.
 const GLOBE_FOV = 50;
@@ -21,7 +20,6 @@ const props = defineProps({
   aviation: Boolean,
   received: Number,
   tracks: Array,
-  imagery: Object,
   command: Object,
   time: Date,
 });
@@ -33,7 +31,6 @@ const emit = defineEmits([
   "camera",
   "pause",
   "cluster",
-  "imageryError",
 ]);
 const el = ref(),
   host = ref(),
@@ -42,13 +39,10 @@ const ready = shallowRef(null);
 let sky,
   epicenters,
   surface,
-  blend,
-  compositeUrl = null,
   globe,
   resize,
   timer,
-  hovered = null,
-  live = true;
+  hovered = null;
 const reducedMotion = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches;
 const textLabel = (value) => {
@@ -103,48 +97,6 @@ function pause() {
 function go(camera, ms = 650) {
   globe?.pointOfView(camera, reducedMotion() ? 0 : ms);
 }
-let imageGeneration = 0;
-async function loadImagery() {
-  const generation = ++imageGeneration;
-  if (!globe) return;
-  globe.globeTileEngineUrl(null).globeTileEngineClearCache();
-  const d = props.imagery;
-  if (!d) return;
-  if (d.demo_texture) {
-    // La captura trae negro donde no hay datos: se compone sobre el mapa base.
-    const url = await compositeOverBase(
-      "/maps/earth.jpg",
-      d.demo_texture,
-    ).catch(() => null);
-    if (!live || generation !== imageGeneration) {
-      if (url) URL.revokeObjectURL(url);
-      return;
-    }
-    if (compositeUrl) URL.revokeObjectURL(compositeUrl);
-    compositeUrl = url;
-    globe.globeImageUrl(url || d.demo_texture);
-    return;
-  }
-  const tile = (x, y, z) =>
-    d.template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-  try {
-    const probe = new Image();
-    probe.crossOrigin = "anonymous";
-    probe.src = tile(0, 0, 0);
-    await probe.decode();
-    if (live && generation === imageGeneration)
-      globe.globeTileEngineMaxLevel(d.max_level).globeTileEngineUrl(tile);
-  } catch {
-    if (live && generation === imageGeneration) emit("imageryError");
-  }
-}
-watch(
-  () => props.imagery,
-  () => {
-    globe?.globeImageUrl("/maps/earth.jpg");
-    loadImagery();
-  },
-);
 watch(
   () => props.markers,
   (data) => epicenters?.update(data),
@@ -233,7 +185,6 @@ onMounted(() => {
     const { lat, lng, altitude } = props.observation;
     go({ lat, lng, altitude }, 0);
     surface = addEarthSurface(globe);
-    blend = addImageryBlend(globe);
     if (props.time) surface.setTime(props.time);
     sky = addCelestialSky(globe.scene(), {
       pixelRatio: globe.renderer().getPixelRatio(),
@@ -247,7 +198,6 @@ onMounted(() => {
     ready.value = globe;
     highlight();
     paint();
-    loadImagery();
   } catch (error) {
     console.error("Globo", error);
     problem.value =
@@ -255,12 +205,9 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => {
-  live = false;
   sky?.dispose();
   epicenters?.dispose();
   surface?.dispose();
-  blend?.dispose();
-  if (compositeUrl) URL.revokeObjectURL(compositeUrl);
   for (const material of Object.values(caps)) material.dispose();
   resize?.();
   clearTimeout(timer);

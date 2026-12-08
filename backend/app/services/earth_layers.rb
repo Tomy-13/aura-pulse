@@ -1,7 +1,5 @@
 require "csv"
 class EarthLayers
-  GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best"
-  PRODUCT = "MODIS_Terra_CorrectedReflectance_TrueColor"
 
   def initialize(params)
     @params = params
@@ -45,35 +43,6 @@ class EarthLayers
       { omm: omm, epoch: epoch.utc.iso8601 }
     end
     snapshot.envelope("CelesTrak", "estimated", 2.hours)
-  end
-
-  def imagery
-    requested = Date.iso8601(@params[:date].presence || Observatory.now.to_date.iso8601)
-    snapshot = ProviderSnapshot.fetch_data(key("gibs:terra"), ttl: 12.hours) do
-      if Observatory.demo?
-        { intervals: [["2026-12-01","2026-12-01"]], matrix: "GoogleMapsCompatible_Level9" }
-      else
-        doc = Nokogiri::XML(ProviderHttp.read("#{GIBS}/1.0.0/WMTSCapabilities.xml")).remove_namespaces!
-        layer = doc.at_xpath("//Layer[Identifier='#{PRODUCT}']")
-        matrix = layer.at_xpath("TileMatrixSetLink/TileMatrixSet").text
-        raise "Unsupported tile matrix" unless matrix == "GoogleMapsCompatible_Level9"
-        intervals = layer.xpath("Dimension[Identifier='Time']/Value").map { |v| parts = v.text.split("/"); [parts.first, parts[1] || parts.first] }
-        raise "Missing coverage" if intervals.empty?
-        { intervals: intervals, matrix: matrix }
-      end
-    end
-    response = snapshot.envelope("NASA GIBS · MODIS Terra", "observed", 12.hours)
-    return response unless snapshot.payload
-    date = requested.iso8601
-    # El mosaico del día en curso se completa a medida que el satélite da vueltas: se sirve hasta el día anterior.
-    complete = (Observatory.now.to_date - 1).iso8601
-    served = snapshot.payload.fetch("intervals").filter_map { |a,b| [date,b,complete].min if a <= date }.max
-    unless served
-      return response.merge(data: nil, meta: response[:meta].merge(status: "unavailable"))
-    end
-    response.merge(data: { requested_date: date, served_date: served, max_level: 9, min_level: 0,
-      template: "#{GIBS}/#{PRODUCT}/default/#{served}/#{snapshot.payload.fetch('matrix')}/{z}/{y}/{x}.jpeg",
-      demo_texture: Observatory.demo? ? "/maps/gibs-demo.jpg" : nil })
   end
 
   def aircraft

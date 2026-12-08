@@ -23,21 +23,19 @@ const props = defineProps({
   aviationError: String,
   demo: Boolean,
   reference: Date,
-  imageryFailed: Number,
 });
-const emit = defineEmits(["render", "site", "date", "flight", "focusFlight"]);
+const emit = defineEmits(["render", "site", "flight", "focusFlight"]);
 const active = (k) => props.obs.layers.includes(k);
 const responses = {},
   errors = {},
   requests = {};
-for (const k of ["weather", "imagery", "iss"]) {
+for (const k of ["weather", "iss"]) {
   responses[k] = shallowRef(null);
   errors[k] = ref("");
   requests[k] = latestRequest();
 }
 const weather = responses.weather,
-  iss = responses.iss,
-  imagery = responses.imagery;
+  iss = responses.iss;
 const liveFleet = computed(() => props.aviationMeta?.mode === "live"),
   fleetStats = computed(() => fleetSummary(props.fleet || [])),
   legend =
@@ -68,20 +66,10 @@ const displayTime = () =>
   props.demo
     ? new Date(+props.reference + clock.value - start)
     : new Date(clock.value);
-const date = computed(
-  () => props.obs.imageDate || props.reference.toISOString().slice(0, 10),
-);
 const orbit = shallowRef(),
   record = shallowRef(),
   track = shallowRef(null),
-  pass = ref(null),
-  failedImage = ref(false);
-watch(
-  () => props.imageryFailed,
-  () => {
-    failedImage.value = true;
-  },
-);
+  pass = ref(null);
 function load(k, args, reset = true) {
   requests[k].cancel();
   if (reset) responses[k].value = null;
@@ -96,14 +84,6 @@ function load(k, args, reset = true) {
 watch(
   () => [active("weather"), props.obs.siteLat, props.obs.siteLng, props.demo],
   () => load("weather", { lat: props.obs.siteLat, lng: props.obs.siteLng }),
-  { immediate: true },
-);
-watch(
-  () => [active("imagery"), date.value],
-  () => {
-    failedImage.value = false;
-    load("imagery", { date: date.value });
-  },
   { immediate: true },
 );
 watch(
@@ -174,11 +154,7 @@ const frame = computed(() => {
     });
     tracks.push({ coords: track.value.future });
   }
-  return {
-    points,
-    tracks,
-    imagery: failedImage.value ? null : imagery.value?.data || null,
-  };
+  return { points, tracks };
 });
 watch(frame, (f) => emit("render", f), { immediate: true });
 const local = (d) => new Date(d).toLocaleString("es-CL");
@@ -288,28 +264,6 @@ onBeforeUnmount(() => {
         </table></template
       ><small v-if="weather?.meta.fetched_at"
         >Consulta {{ local(weather.meta.fetched_at) }}</small
-      >
-    </section>
-    <section v-if="active('imagery')">
-      <h2>Imagen de la Tierra</h2>
-      <label
-        >Fecha solicitada<input
-          type="date"
-          :value="date"
-          @change="$emit('date', $event.target.value)" /></label
-      ><small
-        ><a
-          href="https://nasa-gibs.github.io/gibs-api-docs/"
-          target="_blank"
-          rel="noopener"
-          >NASA GIBS</a
-        >
-        · MODIS Terra · {{ status("imagery") }}</small
-      >
-      <p v-if="failedImage">Teselas indisponibles. Mostrando mapa base.</p>
-      <p v-else-if="imagery?.data">Captura {{ imagery.data.served_date }}</p>
-      <small v-if="imagery?.meta.fetched_at"
-        >Catálogo {{ local(imagery.meta.fetched_at) }}</small
       >
     </section>
     <section v-if="active('iss')">

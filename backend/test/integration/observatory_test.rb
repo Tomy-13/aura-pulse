@@ -106,16 +106,21 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     assert_equal 0,query(country:"FJI").dig("meta","total")
   end
 
-  test "un fallo de NASA o CelesTrak queda aislado y la simulación sigue disponible" do
+  test "la imagen NASA del día se retiró: la ruta ya no existe" do
+    get "/api/v1/layers/imagery", params: { date: "2026-12-07" }
+    assert_response :not_found
+  end
+
+  test "un fallo de CelesTrak queda aislado y la simulación sigue disponible" do
     calls = 0
     with_http(->(*, **) { calls += 1; raise ProviderHttp::ResponseError }) do
-      get "/api/v1/layers/imagery", params: { date: "2026-12-07" }
+      get "/api/v1/layers/iss"
       assert_response :service_unavailable
       assert_equal "unavailable", response.parsed_body.dig("meta", "status")
+      # Un error HTTP suspende la descarga: la segunda consulta no vuelve a llamar a CelesTrak.
       get "/api/v1/layers/iss"
       assert_response :service_unavailable
-      get "/api/v1/layers/iss"
-      assert_equal 2, calls
+      assert_equal 1, calls
       assert_predicate ProviderSnapshot.find_by!(key: "iss:25544"), :suspended?
       get "/api/v1/layers/aircraft", params: {bbox: "-75,-38,-68,-30"}
       assert_response :success
@@ -183,28 +188,11 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body.dig("data", "aircraft")
   end
 
-  test "la captura anterior conserva su fecha y USGS mantiene la última sincronización al fallar" do
-    ProviderSnapshot.create!(key: "gibs:terra", fetched_at: @now, payload: {
-      intervals: [["2026-12-01", "2026-12-03"]], matrix: "GoogleMapsCompatible_Level9"
-    })
-    get "/api/v1/layers/imagery", params: {date: "2026-12-07"}
-    assert_equal "2026-12-03", response.parsed_body.dig("data", "served_date")
-    get "/api/v1/layers/imagery", params: {date: "2026-11-30"}
-    assert_response :service_unavailable
+  test "USGS mantiene la última sincronización al fallar" do
     with_http(->(*, **) { raise Net::ReadTimeout }) do
       assert_raises(Net::ReadTimeout) { UsgsSyncService.call }
       assert_equal "stale", query(country: "CHL").dig("meta", "status")
     end
-  end
-
-  test "la imagen NASA no sirve el mosaico del día en curso porque aún está incompleto" do
-    ProviderSnapshot.create!(key: "gibs:terra", fetched_at: @now, payload: {
-      intervals: [["2026-11-01", "2026-12-07"]], matrix: "GoogleMapsCompatible_Level9"
-    })
-    get "/api/v1/layers/imagery", params: {date: "2026-12-07"}
-    assert_equal "2026-12-06", response.parsed_body.dig("data", "served_date")
-    get "/api/v1/layers/imagery", params: {date: "2026-12-02"}
-    assert_equal "2026-12-02", response.parsed_body.dig("data", "served_date")
   end
 
   test "el mapa mensual contiene todos los epicentros incluso con magnitud desconocida" do

@@ -2,6 +2,7 @@ import {
   AmbientLight,
   Color,
   DirectionalLight,
+  ShaderChunk,
   SRGBColorSpace,
   TextureLoader,
   Vector2,
@@ -21,9 +22,9 @@ export function linearOutput(material) {
   material.needsUpdate = true;
 }
 
-// Iluminación realista del globo: el Sol en su posición real dibuja el terminador,
-// las luces de ciudades solo aparecen en el lado nocturno y los océanos reflejan el Sol.
-// Conserva el MeshPhongMaterial de globe.gl para que globeImageUrl y la capa NASA sigan funcionando.
+// Iluminación realista del globo: el Sol en su posición real dibuja el terminador y las luces
+// de ciudades solo aparecen en el lado nocturno.
+// Conserva el MeshPhongMaterial de globe.gl para que globeImageUrl siga funcionando.
 export function addEarthSurface(globe) {
   const loader = new TextureLoader();
   const sun = new DirectionalLight(0xfff4e6, 3.3);
@@ -38,11 +39,21 @@ export function addEarthSurface(globe) {
     texture.colorSpace = SRGBColorSpace;
     material.needsUpdate = true;
   });
-  material.specularMap = loader.load("/maps/earth-water.png");
-  material.specular = new Color(0x0f1822);
-  material.shininess = 30;
+  // Sin destello especular: Blue Marble es un compuesto de la NASA hecho sin destello solar, y
+  // un reflejo sintético encima no corresponde a ningún dato. Con el globo cerca, cualquier
+  // lóbulo Blinn-Phong se veía como una bola gris sobre el mar. El Fresnel de three (F90 = 1)
+  // se quita en onBeforeCompile: con él, aun con especular 0, los ángulos rasantes subían
+  // hacia el blanco y dejaban la misma mancha (el agua real tiene F0 ≈ 0,02).
+  material.specular = new Color(0x000000);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.sunView = sunView;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <bsdfs>",
+      ShaderChunk.bsdfs.replace(
+        "vec3 F = F_Schlick( specularColor, 1.0, dotVH );",
+        "vec3 F = specularColor;",
+      ),
+    );
     // La textura nocturna trae un relieve tenue de los continentes: solo se conservan las luces.
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform vec3 sunView;")
@@ -89,7 +100,6 @@ export function addEarthSurface(globe) {
       bloom.dispose();
       output.dispose();
       material.emissiveMap?.dispose();
-      material.specularMap?.dispose();
     },
   };
 }

@@ -13,7 +13,7 @@ Observatorio en español: globo terrestre con sismos y capas en vivo, más un ex
 Una capa se compone de tres piezas:
 
 1. Un método en `EarthLayers` (`backend/app/services/earth_layers.rb`) que valida la entrada con `LayerParams` y obtiene los datos con `ProviderSnapshot.fetch_data(key, ttl:)`.
-2. Una acción en `Api::V1::LayersController`, generada para `weather iss aircraft imagery` (cualquier error de entrada se convierte en una respuesta 400). La respuesta tiene status 503 cuando `meta.status == "unavailable"`.
+2. Una acción en `Api::V1::LayersController`, generada para `weather iss aircraft flight faults` (cualquier error de entrada se convierte en una respuesta 400). La respuesta tiene status 503 cuando `meta.status == "unavailable"`.
    - Si la capa acepta coordenadas o códigos libres que crean snapshots nuevos, agrégala al `rate_limit` del controlador (hoy `weather aircraft flight`, 120 por minuto por IP).
 3. Una ruta en `config/routes.rb` (`layers/<nombre>`) y el botón correspondiente en `layerNames` (`frontend/src/services/observation.js`) y en `LayersPanel.vue`.
 
@@ -32,15 +32,19 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
 
 `PlacePhotos` recibe el sismo y busca fotos para cualquier punto del planeta.
 
-- Primero busca en Wikimedia Commons por coordenadas: geosearch a menos de 10 km, ordenado por distancia, solo con licencia libre y hosts de Wikimedia. Usa el User-Agent propio (`USER_AGENT`).
+- Primero busca en Wikimedia Commons por coordenadas: geosearch a menos de 10 km, ordenado por distancia, solo con licencia libre y hosts de Wikimedia.
+- Si faltan fotos, busca la localidad de referencia de USGS en Wikidata (`reference`, `locality`). Entre homónimos elige el que está a la distancia declarada por USGS, y luego busca en Commons alrededor de ella. Cada foto lleva `distance_km` (gran círculo, radio IUGG) y `near`.
+- Descarta fotos desde el espacio (`FROM_SPACE`, `SPACE_AUTHOR`, `SPACE_CATEGORY`), observaciones biológicas (`BIODIVERSITY`), mapas y originales de menos de `MIN_WIDTH`. Ordena por categorías: primero vistas del lugar.
+- Todas las consultas a Wikimedia pasan por `wikimedia`: en serie, con `SPACING`, y con `USER_AGENT` con contacto (la URL del repositorio, elegida por Tomy). Sin contacto el límite es de 10 por minuto.
 - Después recurre a Pexels y Unsplash por nombre, solo si hay claves.
+- Sin fotos, `PlaceImage.vue` muestra la vista Sentinel-2 del epicentro (`satelliteCrop`). Una foto que no carga se descarta y pasa la siguiente.
 - Si Commons falla y no hay respaldo, lanza una excepción en vez de guardar una lista vacía durante 12 h.
 - `UsgsSyncService.call` precarga (`PrefetchPlacePhotosJob`) los sismos nuevos M 4,5+ de las últimas 24 h, una sola vez por sismo. La importación histórica no precarga.
 - Las claves `PEXELS_API_KEY` y `UNSPLASH_ACCESS_KEY` existen solo en los servicios de Rails, leídas de `.env` (ignorado por Git).
 
 ### Modo demo
 
-`AURA_DEMO=1` congela el reloj en `Observatory::DEMO_TIME` (7 de diciembre de 2026, 12:00 UTC). En este modo cada capa responde con datos locales: `backend/data/demo-*`, el bloque `if Observatory.demo?` de cada método y `frontend/public/maps/gibs-demo.jpg`. `aura:prepare` impide mezclar en un volumen datos demo y reales, así que cada modo necesita su propio `COMPOSE_PROJECT_NAME`. Toda capa nueva debe funcionar en demo sin red.
+`AURA_DEMO=1` congela el reloj en `Observatory::DEMO_TIME` (7 de diciembre de 2026, 12:00 UTC). En este modo cada capa responde con datos locales: `backend/data/demo-*`, el bloque `if Observatory.demo?` de cada método y `frontend/public/maps/demo-tiles/`. `aura:prepare` impide mezclar en un volumen datos demo y reales, así que cada modo necesita su propio `COMPOSE_PROJECT_NAME`. Toda capa nueva debe funcionar en demo sin red.
 
 ### Frontend
 
@@ -52,7 +56,7 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
 
     `setFrame(filas)` recibe la matriz ecuatorial→escena: `equatorialToGlobe(fecha)` en el globo y `equatorialToRender` en el Sistema Solar.
   - `earthquakeMarkers.js`: epicentros.
-  - `earthSurface.js`: Sol real con `sun.js`, luces nocturnas, especular y bloom.
+  - `earthSurface.js`: Sol real con `sun.js`, luces nocturnas y bloom. No lleva destello especular (Blue Marble no lo tiene). El parche de `bsdfs` quita el Fresnel F90 = 1 de three, que dibujaba una bola gris sobre el mar aun con especular 0.
 
   `SolarView.vue` y el resto de componentes pesados se cargan con `defineAsyncComponent`.
 - Sistema Solar con dos escalas (`scale` en la URL):
@@ -65,7 +69,8 @@ Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQ
   - Los cuerpos de menos de unos píxeles se dibujan con `bodyBeacons.js`.
   - Los cuerpos nuevos (p. ej. exoplanetas) deben dar su radio en km y su posición en UA.
 - Mapa del sismo (`QuakeMap.vue`, MapLibre GL cargado de forma diferida): estilo puro en `services/quakeMap.js` (`quakeMapStyle`, `arrivalCamera`, `regionBox`, `TOGGLES`).
-  - Fuentes: Sentinel-2 cloudless de EOX, terreno Mapterhorn, GIBS, placas PB2002 (`public/maps/tectonic-plates-pb2002.json`), fallas GEM (`/layers/faults`, tabla `active_faults` importada por `aura:prepare`) y ShakeMap (`/layers/earthquakes/:id/shakemap`).
+  - Proyección de globo con atmósfera (`projection: globe`, `sky`): parte de `departureCamera` y desciende con `arrivalCamera`. Nunca se ven bordes de mapa plano.
+  - Fuentes: Sentinel-2 cloudless de EOX, terreno Mapterhorn, placas PB2002 (`public/maps/tectonic-plates-pb2002.json`), fallas GEM (`/layers/faults`, tabla `active_faults` importada por `aura:prepare`) y ShakeMap (`/layers/earthquakes/:id/shakemap`).
   - En demostración usa teselas reales de `public/maps/demo-tiles/` con `bounds`. Vite responde `index.html` a las teselas ausentes y MapLibre no puede decodificarlo, así que una tesela nueva fuera del paquete rompe la demo. `domain.test.js` comprueba que existe cada tesela que se pedirá para los 65 sismos demo.
   - `maplibre-gl` está en `optimizeDeps.exclude`: su worker se carga con `new URL(..., import.meta.url)`.
   - El detalle del sismo lleva `demo` (de `meta.demo`). La ficha y el mapa no piden la foto ni ShakeMap en demo.
@@ -138,6 +143,7 @@ APP_URL=http://127.0.0.1:5185 npm run test:e2e:docker   # e2e y capturas en Dock
 - Los e2e (`test/browser/`) corren en escritorio y móvil.
 - `memory.spec.js` alterna escenas y abre el mapa varias veces, fuerza la recolección por CDP y comprueba que el heap no crece y que solo queda vivo el contexto WebGL visible. Un renderizador nuevo debe liberarse en `onBeforeUnmount` (`dispose`, `forceContextLoss` o `map.remove()`).
 - Con render por software, el mapa del sismo tarda ~35 s en quedar en reposo (`data-ready`). Usa timeouts amplios.
+- Un navegador oculto o una pestaña en segundo plano no ejecutan `requestAnimationFrame`. MapLibre no llega a `load` y parece colgado, sin errores. Para verificar el mapa, usa Playwright, que renderiza sin ventana visible.
 - `visual.spec.js` compara capturas de referencia del modo demo en `test/browser/visual.spec.js-snapshots/`. Esas referencias se generan y comparan solo dentro de la imagen oficial de Playwright (`npm run test:e2e:docker`), con la misma versión que `@playwright/test`, porque el render WebGL y las fuentes cambian entre máquinas. `npm run test:e2e` en el host sirve para los demás tests.
 - Si un cambio visual es intencional, regenera las referencias con `npm run test:e2e:docker -- visual --update-snapshots` y revisa las imágenes antes de hacer commit.
 - La skill `.claude/skills/aura-demo` describe cómo levantar el stack y sacar capturas.

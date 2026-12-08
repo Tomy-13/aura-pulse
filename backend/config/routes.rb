@@ -11,7 +11,7 @@ Rails.application.routes.draw do
       get "layers/earthquakes/:external_id/photo", to: "layers#event_photo"
       get "layers/earthquakes/:external_id/shakemap", to: "layers#event_shakemap"
       get "layers/aircraft/:hex", to: "layers#flight"
-      %w[earthquakes weather imagery iss aircraft faults].each { |layer| get "layers/#{layer}", to: "layers##{layer}" }
+      %w[earthquakes weather iss aircraft faults].each { |layer| get "layers/#{layer}", to: "layers##{layer}" }
       get "chat", to: "chat#status"
       post "chat", to: "chat#create"
     end

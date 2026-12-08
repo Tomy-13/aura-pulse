@@ -41,9 +41,12 @@ test("observación compartida desde Chile hasta el Sistema Solar", async ({
   await updated;
   expect(fixedCamera()).toEqual(saved);
   await expect(page.locator(".detail h3")).toHaveText(event);
-  for (const name of ["Clima", "EEI", "Imagen NASA", "Aviones"])
+  for (const name of ["Clima", "EEI", "Aviones"])
     await page.getByRole("button", { name, exact: true }).click();
-  await expect(page.getByText("Captura 2026-12-01")).toBeVisible();
+  // La imagen NASA del día se retiró: no aportaba sobre el mosaico base.
+  await expect(page.getByRole("button", { name: "Imagen NASA" })).toHaveCount(
+    0,
+  );
   await expect(page.getByRole("heading", { name: "Pronóstico" })).toBeVisible();
   await expect(page.getByText(/Época /)).toBeVisible();
   await expect(
@@ -226,9 +229,9 @@ test("mapa del sismo: vuela a la zona, capas activables con atribución y vuelta
   await expect(
     box.getByRole("checkbox", { name: /Satélite sin nubes/ }),
   ).toBeChecked();
-  await expect(
-    box.getByRole("checkbox", { name: /Imagen NASA del día/ }),
-  ).not.toBeChecked();
+  await expect(box.getByRole("checkbox", { name: /Imagen NASA/ })).toHaveCount(
+    0,
+  );
   await expect(
     box.getByRole("checkbox", { name: /Intensidad/ }),
   ).toBeDisabled();

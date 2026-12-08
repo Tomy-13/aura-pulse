@@ -47,7 +47,7 @@ class Api::V1::LayersController < ApplicationController
     body = QuakeShakemap.new(row).call
     render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
   end
-  %i[weather iss aircraft imagery flight faults].each do |action|
+  %i[weather iss aircraft flight faults].each do |action|
     define_method(action) do
       body = EarthLayers.new(params).public_send(action)
       render json: body, status: body.dig(:meta,:status) == "unavailable" ? :service_unavailable : :ok

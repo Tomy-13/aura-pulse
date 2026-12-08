@@ -1,10 +1,4 @@
-export const layerNames = [
-  "earthquakes",
-  "weather",
-  "imagery",
-  "iss",
-  "aircraft",
-];
+export const layerNames = ["earthquakes", "weather", "iss", "aircraft"];
 export function readObservation(search) {
   const p = new URLSearchParams(search);
   const num = (key, fallback, min, max) => {
@@ -33,7 +27,6 @@ export function readObservation(search) {
       : "",
     event: p.get("event") || "",
     rotating: p.get("rotate") !== "0",
-    imageDate: date("imageDate").slice(0, 10),
     lat: num("lat", -30, -90, 90),
     lng: num("lng", -70, -180, 180),
     altitude: num("altitude", 2.3, 0.03, 6),

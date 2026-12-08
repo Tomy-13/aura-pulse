@@ -4,6 +4,38 @@ Registro de trabajo para retomar entre sesiones (Claude Code y Codex). Cada entr
 
 Flujo acordado con Tomy: commit y push directo a `main` cuando el trabajo está verificado. El trabajo en curso va en una rama (`feat/...`) que se sube con frecuencia como punto de control.
 
+## 2026-12-08 · Pulido tras la prueba de Tomy (video) · rama `feat/quake-polish`
+
+Tomy probó la app con datos reales y grabó un video. Los cuadros se extrajeron con Chromium (el ffmpeg de Playwright no decodifica VP8). Lo que mostraba:
+- fotos de astronautas («ISS…») presentadas como fotos del lugar;
+- fotos que no cargaban;
+- un mapa del sismo que al alejarse era una losa plana con paredes grises;
+- «Imagen NASA» sin valor;
+- manchas grises sobre el océano del globo.
+
+### Hecho
+
+- **Fotos del lugar.** Medido sobre 25 sismos M 4,5+ reales: antes, 0 con foto real (9 de astronautas y 16 vacías); ahora, 22 con fotos del lugar y 3 con la vista satelital.
+  - Se descartan las fotos desde el espacio (título, autor y categorías de la NASA), las observaciones de iNaturalist y GBIF, los mapas y los originales de menos de 800 px.
+  - La localidad de referencia de USGS se busca en Wikidata: etiqueta más texto con el país, y entre homónimos se elige por la distancia declarada. Aporta su P18 y las fotos de Commons a ≤10 km de ella.
+  - Cada foto lleva su distancia de gran círculo y «cerca de X».
+  - El orden sigue las categorías: primero paisajes y calles; al final especies y comida.
+- **Límites de Wikimedia (429).** Sin contacto, el límite es de 10 consultas por minuto; con contacto, 200. Tomy eligió la URL del repo como contacto: `AuraPulseBot/1.0 (https://github.com/Tomy-13/aura-pulse)`. Las consultas van en serie, con 0,35 s entre ellas.
+- **`PlaceImage.vue`** reemplaza la foto de la ficha y del mapa. Si una foto no carga, pasa a la siguiente; si no hay ninguna, muestra la vista Sentinel-2 del epicentro (`satelliteCrop`, con su ancho en km).
+- **Mapa del sismo:** proyección de globo con atmósfera. Parte de la Tierra entera (`departureCamera`) y desciende. Ya no hay bordes al alejarse.
+- **«Imagen NASA» retirada** del globo y del mapa: frontend, `/layers/imagery`, tests, `gibs-demo.jpg` y `demo-tiles/gibs`.
+- **Mancha gris del océano.** Era el Fresnel de Blinn-Phong de three (F90 = 1), que aun con especular 0 aclara los ángulos rasantes. Se parcheó `bsdfs` y se quitó el destello sintético: Blue Marble es un compuesto sin destello. También se borró `earth-water.png`.
+
+### Verificado
+
+- Rails 28/28 (tests nuevos de localidad, homónimos, filtros, gran círculo y User-Agent). Dominio 23/23 (recorte satelital y teselas demo). Lint, formato y build correctos.
+- Capturas revisadas: Kokopo con foto real (danza Baining, «cerca de Kokopo · a 120,9 km») y Lata con vista satelital (192 km). El mapa se revisó a zoom 4, 2 y 1 sin bordes. Chile y la vista global, sin mancha. Medido en píxeles: el océano bajó de 87 a 9 donde estaba la mancha.
+
+### Pendiente
+
+- Punto 4: propuestas de valor para que Tomy elija.
+- Decisión de Tomy: si el clima demo sintético se muestra como indisponible.
+
 ## 2026-12-08 · Desarrollo con datos reales · rama `feat/audit`
 
 Tomy decidió trabajar sobre datos reales. El stack `aura-real` (web 5173, API 3016) se usa para desarrollar y revisar. `aura-demo` (5185, 3015) queda solo para los tests. Ver «Cómo correr» en CLAUDE.md.

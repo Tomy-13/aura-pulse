@@ -14,7 +14,6 @@ import {
   Orbit,
   Activity,
   CloudSun,
-  Layers,
   Satellite,
   Plane,
   Search,
@@ -60,7 +59,7 @@ const countries = shallowRef([]),
   result = shallowRef(null),
   detail = ref(null),
   command = ref(null);
-const extras = shallowRef({ points: [], tracks: [], imagery: null }),
+const extras = shallowRef({ points: [], tracks: [] }),
   busy = ref(false),
   error = ref(""),
   query = ref(""),
@@ -72,12 +71,11 @@ const catalogueRequest = latestRequest(),
   now = ref(new Date()),
   demo = ref(false);
 let timer;
-const imageFailure = ref(0);
 const currentCountry = computed(() =>
   countries.value.find((f) => f.id === obs.country),
 );
 const active = (name) => obs.layers.includes(name);
-const layerIcons = [Activity, CloudSun, Layers, Satellite, Plane];
+const layerIcons = [Activity, CloudSun, Satellite, Plane];
 const catalogReady = ref(false);
 const started = performance.now();
 const {
@@ -367,13 +365,7 @@ onBeforeUnmount(() => {
             <h2>Capas terrestres</h2>
             <div class="chips">
               <button
-                v-for="(name, i) in [
-                  'Sismos',
-                  'Clima',
-                  'Imagen NASA',
-                  'EEI',
-                  'Aviones',
-                ]"
+                v-for="(name, i) in ['Sismos', 'Clima', 'EEI', 'Aviones']"
                 :key="name"
                 :aria-pressed="active(layerNames[i])"
                 @click="toggle(layerNames[i])"
@@ -419,9 +411,7 @@ onBeforeUnmount(() => {
             :demo="demo"
             :reference="now"
             @site="setSite"
-            @date="(d) => (obs.imageDate = d)"
             @render="(v) => (extras = v)"
-            :imagery-failed="imageFailure"
           />
         </aside>
         <div class="stage">
@@ -436,7 +426,6 @@ onBeforeUnmount(() => {
             :received="received"
             @flight="(id) => (obs.flight = id)"
             :tracks="mapTracks"
-            :imagery="extras.imagery"
             :command="command"
             :time="catalogReady ? now : null"
             @country="selectCountry"
@@ -452,7 +441,6 @@ onBeforeUnmount(() => {
             "
             @camera="setCamera"
             @pause="obs.rotating = false"
-            @imagery-error="imageFailure++"
           />
           <FlightCard
             v-if="selectedFlight && active('aircraft')"

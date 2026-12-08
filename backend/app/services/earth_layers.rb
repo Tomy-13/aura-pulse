@@ -65,7 +65,9 @@ class EarthLayers
     response = snapshot.envelope("NASA GIBS · MODIS Terra", "observed", 12.hours)
     return response unless snapshot.payload
     date = requested.iso8601
-    served = snapshot.payload.fetch("intervals").filter_map { |a,b| [date,b].min if a <= date }.max
+    # El mosaico del día en curso se completa a medida que el satélite da vueltas: se sirve hasta el día anterior.
+    complete = (Observatory.now.to_date - 1).iso8601
+    served = snapshot.payload.fetch("intervals").filter_map { |a,b| [date,b,complete].min if a <= date }.max
     unless served
       return response.merge(data: nil, meta: response[:meta].merge(status: "unavailable"))
     end

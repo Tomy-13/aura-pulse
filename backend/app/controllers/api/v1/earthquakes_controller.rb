@@ -18,8 +18,10 @@ class Api::V1::EarthquakesController < ApplicationController
     
     # Si el bot envía un país, filtramos por la columna 'place'
     if country.present?
+      # Solo texto: "%" y "_" se buscan literalmente, no como comodines de ILIKE.
+      return render json: { error: { code: "invalid_input", message: "País inválido" } }, status: :bad_request unless country.is_a?(String) && country.length <= 100
       # Usamos ILIKE para que no importe si escribe "chile" o "CHILE"
-      @earthquakes = @earthquakes.where("place ILIKE ?", "%#{country}%")
+      @earthquakes = @earthquakes.where("place ILIKE ?", "%#{Earthquake.sanitize_sql_like(country)}%")
     end
 
     # Retornamos solo los 5 más recientes para que la respuesta del bot sea rápida

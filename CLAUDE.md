@@ -14,6 +14,7 @@ Una capa se compone de tres piezas:
 
 1. Un método en `EarthLayers` (`backend/app/services/earth_layers.rb`) que valida la entrada con `LayerParams` y obtiene los datos con `ProviderSnapshot.fetch_data(key, ttl:)`.
 2. Una acción en `Api::V1::LayersController`, generada para `weather iss aircraft imagery` (cualquier error de entrada se convierte en una respuesta 400). La respuesta tiene status 503 cuando `meta.status == "unavailable"`.
+   - Si la capa acepta coordenadas o códigos libres que crean snapshots nuevos, agrégala al `rate_limit` del controlador (hoy `weather aircraft flight`, 120 por minuto por IP).
 3. Una ruta en `config/routes.rb` (`layers/<nombre>`) y el botón correspondiente en `layerNames` (`frontend/src/services/observation.js`) y en `LayersPanel.vue`.
 
 Los sismos tienen su propio flujo: `UsgsSyncService` ingesta datos, `EarthquakeQuery` los filtra en PostGIS y pagina, y el controlador expone `earthquakes` y `event`. Los países se importan desde `backend/data/countries.geojson` con `Observatory.import_countries`, que descarta astillas de `ST_MakeValid` y fuerza sentido horario.
@@ -123,6 +124,8 @@ APP_URL=http://127.0.0.1:5185 npm run test:e2e:docker   # e2e y capturas en Dock
 ```
 
 - Los e2e (`test/browser/`) corren en escritorio y móvil.
+- `memory.spec.js` alterna escenas y abre el mapa varias veces, fuerza la recolección por CDP y comprueba que el heap no crece y que solo queda vivo el contexto WebGL visible. Un renderizador nuevo debe liberarse en `onBeforeUnmount` (`dispose`, `forceContextLoss` o `map.remove()`).
+- Con render por software, el mapa del sismo tarda ~35 s en quedar en reposo (`data-ready`). Usa timeouts amplios.
 - `visual.spec.js` compara capturas de referencia del modo demo en `test/browser/visual.spec.js-snapshots/`. Esas referencias se generan y comparan solo dentro de la imagen oficial de Playwright (`npm run test:e2e:docker`), con la misma versión que `@playwright/test`, porque el render WebGL y las fuentes cambian entre máquinas. `npm run test:e2e` en el host sirve para los demás tests.
 - Si un cambio visual es intencional, regenera las referencias con `npm run test:e2e:docker -- visual --update-snapshots` y revisa las imágenes antes de hacer commit.
 - La skill `.claude/skills/aura-demo` describe cómo levantar el stack y sacar capturas.

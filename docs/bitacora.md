@@ -4,6 +4,33 @@ Registro de trabajo para retomar entre sesiones (Claude Code y Codex). Cada entr
 
 Flujo acordado con Tomy: commit y push directo a `main` cuando el trabajo está verificado. El trabajo en curso va en una rama (`feat/...`) que se sube con frecuencia como punto de control.
 
+## 2026-12-08 · Auditoría (punto 3) · rama `feat/audit`
+
+### Hecho
+
+- **Datos inventados:** en demo, `QuakeDetails#demo` derivaba de la magnitud la intensidad, los reportes «lo sentí», el PAGER, las estaciones, el tsunami y una ciudad a 12 km. Ahora esos campos quedan `nil` (los sismos demo son sintéticos) y la ficha explica por qué faltan. Solo la secuencia, calculada sobre el archivo local, conserva valor.
+- **Seguridad:**
+  - `rate_limit` de 120 por minuto por IP en `weather`, `aircraft` y `flight`, porque aceptan coordenadas o hex libres y cada valor nuevo crea un snapshot y una consulta al proveedor. El proxy de Vite reenvía la IP (`xfwd`).
+  - `/earthquakes/search` exige texto de hasta 100 caracteres y escapa `%` y `_` (`sanitize_sql_like`).
+  - Revisado sin hallazgos:
+    - SQL con parámetros enlazados o valores citados en `faults`, `EarthquakeQuery` y `sequence`;
+    - `bbox` y números con rango;
+    - cursor malformado responde 400;
+    - CORS desactivado;
+    - por defecto los puertos solo escuchan en 127.0.0.1;
+    - el chat ya tenía su límite.
+- **Rendimiento (GPU):** nuevo `memory.spec.js`. En 3 ciclos de Sistema Solar → Tierra → mapa, el heap pasó de 25,9 a 27,9 MB tras la recolección; se crearon 16 contextos WebGL y se perdieron 15 (solo queda el globo).
+- **Accesibilidad:**
+  - Al abrir el mapa, el foco entra en su región; al cerrarlo, vuelve al botón.
+  - Los controles de MapLibre se anuncian en español (`MAP_LOCALE`, con un test que verifica sus claves).
+  - Ningún control de la Tierra ni del Sistema Solar queda sin nombre accesible.
+
+### No verificado
+
+- El contraste de color del texto sobre fondos translúcidos: no hay una herramienta automática como axe instalada, y no la agregué sin consultarlo.
+- La navegación con lector de pantalla real: solo se revisaron el árbol de accesibilidad y el foco.
+- El modo demo del clima (`demo_weather`) también es sintético. Está marcado como demo, pero conviene decidir si se muestra como indisponible.
+
 ## 2026-12-08 · Fotos de cualquier lugar y claves (punto 2) · rama `feat/place-photos`
 
 ### Hecho
@@ -90,8 +117,7 @@ No se verificó en el navegador el modo real de punta a punta (teselas en vivo d
 
 1. **Referencia visual intermitente: resuelta.** Era `mapa-sismo-coquimbo`. El mapa salía idéntico, pero el panel lateral cambiaba de desplazamiento según cuándo terminara de cargar el radar (`scrollIntoView` de la ficha). La referencia ahora solo captura `.quake-map`, y pasa 8 de 8 con `--repeat-each=4`.
 2. **Punto 2 + fotos de cualquier lugar: hecho** en `feat/place-photos` (ver la entrada de arriba). Lo decidió Tomy el 2026-12-08: «Commons + precarga». Se descartó Google Imágenes: es de pago, necesita una clave nueva y devuelve imágenes sin licencia.
-3. **Punto 3:** auditoría de rendimiento (GPU, `dispose`), accesibilidad, e2e de los flujos nuevos y seguridad de los endpoints.
-   - Hallazgo: `QuakeDetails#demo` deriva la intensidad y los reportes «lo sentí» de la magnitud. Choca con la regla de no inventar datos.
+3. **Punto 3: hecho** en `feat/audit` (ver la entrada de arriba).
 4. **Punto 4:** propuestas de valor para que Tomy elija:
    - alertas de tsunami;
    - comparación con sismos históricos;

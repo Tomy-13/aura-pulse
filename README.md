@@ -73,7 +73,7 @@ Las capas responden con `data` y `meta`. `source`, `mode`, `status` y `fetched_a
 | `GET /layers/imagery` | `date=AAAA-MM-DD`. MODIS Terra en color natural. Fecha solicitada y servida, plantilla WMTS, EPSG:3857 y niveles 0–9. Si hay un hueco se selecciona la fecha disponible anterior. Antes de la primera captura se indica indisponibilidad. |
 | `GET /layers/iss` | Objeto OMM del catálogo 25544, época del modelo y hora de descarga. Vue usa SGP4 para estimar posición, trayectoria y el siguiente paso por encima de 10° durante las próximas 48 horas. |
 | `GET /layers/aircraft` | `bbox` y `at` opcionales. Aeronaves ficticias `SIM-…`, coordenadas, rumbo en grados, altitud en metros y hora de simulación. La misma fecha y región producen el mismo resultado. |
-| `GET /earthquakes` y `GET /earthquakes/search` | Contratos anteriores en forma de array. El primero devuelve hasta 200 eventos. La búsqueda acepta `country` como texto del lugar y `mag` para devolver hasta cinco coincidencias. |
+| `GET /earthquakes` y `GET /earthquakes/search` | Contratos anteriores en forma de array. El primero devuelve hasta 200 eventos. La búsqueda acepta `country` como texto del lugar (hasta 100 caracteres; `%` y `_` se buscan literalmente) y `mag` para devolver hasta cinco coincidencias. |
 | `GET /chat` y `POST /chat` | Estado `enabled` y predicción con cuerpo JSON `{"message":"…"}`. Hasta 2.000 caracteres y diez solicitudes por minuto por cliente. |
 
 ```bash
@@ -85,6 +85,8 @@ curl -fsS 'http://127.0.0.1:5173/api/v1/layers/aircraft?bbox=-75,-38,-68,-30&at=
 ```
 
 Los adaptadores climatológico, orbital y de imágenes comparten snapshots persistentes y serializan las solicitudes por clave. El clima se almacena durante 30 minutos por coordenadas redondeadas a centésimas de grado. El catálogo de imágenes se conserva 12 horas. La EEI admite una consulta cada dos horas. Un error HTTP de CelesTrak suspende las descargas automáticas incluso después de reiniciar Rails. Tras comprobar la respuesta y corregir su causa, un operador puede reactivar el elemento con `docker compose exec api bin/rails runner 'ProviderSnapshot.find_by!(key: "iss:25544").update!(suspended: false)'`. La espera mínima sigue vigente. Los fallos de teselas dejan visible la textura base.
+
+Clima, aeronaves y ficha de vuelo aceptan coordenadas o códigos libres, y cada valor nuevo consulta al proveedor. Por eso admiten 120 solicitudes por minuto por cliente; al superarlas responden 429. El proxy de Vite reenvía la IP del cliente (`X-Forwarded-For`). Si sirves `frontend/dist` con otro servidor, haz que también la reenvíe, o el límite se aplicará a todos los usuarios juntos.
 
 El chat se habilita al configurar las tres variables de Flowise en Rails. Para usar el servicio opcional, inicia `docker compose --profile chat up -d`, configura tu flujo en Flowise y usa `http://flowise:3000` como URL interna. El repositorio requiere un flujo configurado por el operador. **Revoca la clave publicada en la versión anterior**, crea otra en Flowise, configúrala en `FLOWISE_API_KEY` y recrea la API. Usa una clave diferente para cada entorno. La prueba de Rails sustituye el proveedor y verifica el destino y el contenido de la predicción. [Documentación de Flowise](https://docs.flowiseai.com/api-reference/prediction)
 

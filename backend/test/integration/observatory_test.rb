@@ -35,6 +35,10 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
     assert_equal 200,response.parsed_body.size
     get "/api/v1/earthquakes/search",params: {country: "sea",mag: 5}
     assert_equal 5,response.parsed_body.size
+    get "/api/v1/earthquakes/search",params: {country: "%",mag: 5}
+    assert_equal [],response.parsed_body, "% se busca literalmente"
+    get "/api/v1/earthquakes/search",params: {country: {a: 1}}
+    assert_response :bad_request
     result = query(country: "CHL",limit: 1)
     assert_equal ["chile"], result.dig("data","events").pluck("id")
     all = query(view: "clusters",limit: 1)

@@ -22,14 +22,13 @@ import {
   Play,
   Scan,
   PanelLeft,
-  LocateFixed,
-  X,
 } from "@lucide/vue";
 import AuraTitle from "./components/AuraTitle.vue";
 import AuraFooter from "./components/AuraFooter.vue";
 import AuraAssistant from "./components/AuraAssistant.vue";
 import { useAircraft } from "./services/aircraft.js";
 import ControlPanel from "./components/ControlPanel.vue";
+import FlightCard from "./components/FlightCard.vue";
 import { api, latestRequest } from "./services/api.js";
 import {
   readObservation,
@@ -120,7 +119,12 @@ const summary = computed(() => {
       (detail.value.magnitude ?? "sin determinar") +
       ".";
   if (active("aircraft"))
-    message += " Aviones simulados en la región: " + fleet.value.length + ".";
+    message +=
+      (aviationMeta.value?.mode === "live"
+        ? " Aviones en vivo en la región: "
+        : " Aviones simulados en la región: ") +
+      fleet.value.length +
+      ".";
   return message;
 });
 const mapPoints = computed(() => {
@@ -444,32 +448,12 @@ onBeforeUnmount(() => {
             @pause="obs.rotating = false"
             @imagery-error="imageFailure++"
           />
-          <div
+          <FlightCard
             v-if="selectedFlight && active('aircraft')"
-            class="flight-readout"
-          >
-            <Plane aria-hidden="true" />
-            <div>
-              <strong>{{ selectedFlight.id }}</strong> <small>Simulación</small>
-              <p>
-                {{ selectedFlight.heading_deg.toFixed(0) }}° ·
-                {{ selectedFlight.altitude_m.toLocaleString("es-CL") }} m
-              </p>
-            </div>
-            <button
-              class="icon-button"
-              aria-label="Enfocar vuelo seleccionado"
-              @click="focusFlight"
-            >
-              <LocateFixed /></button
-            ><button
-              class="icon-button"
-              aria-label="Cerrar ficha de vuelo"
-              @click="obs.flight = ''"
-            >
-              <X />
-            </button>
-          </div>
+            :flight="selectedFlight"
+            @focus="focusFlight"
+            @close="obs.flight = ''"
+          />
           <div class="camera">
             <button @click="obs.rotating = !obs.rotating">
               <component

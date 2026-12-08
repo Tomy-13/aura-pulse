@@ -7,6 +7,7 @@ Rails.application.routes.draw do
       get "countries", to: "layers#countries"
       get "context", to: "context#show"
       get "layers/earthquakes/:external_id", to: "layers#event"
+      get "layers/aircraft/:hex", to: "layers#flight"
       %w[earthquakes weather imagery iss aircraft].each { |layer| get "layers/#{layer}", to: "layers##{layer}" }
       get "chat", to: "chat#status"
       post "chat", to: "chat#create"

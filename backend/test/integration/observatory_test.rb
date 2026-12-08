@@ -226,4 +226,118 @@ class ObservatoryTest < ActionDispatch::IntegrationTest
   ensure
     keys.each { |k| ENV[k]=previous[k] }
   end
+
+  USGS_DETAIL = {
+    "properties" => {
+      "mag" => 7.1, "magType" => "mww", "status" => "reviewed", "sig" => 1200, "nst" => 90, "gap" => 31, "rms" => 0.7,
+      "mmi" => 7.84, "cdi" => 6.2, "felt" => 3500, "alert" => "orange", "tsunami" => 1,
+      "products" => {
+        "shakemap" => [{ "contents" => { "download/intensity.jpg" => { "url" => "https://earthquake.usgs.gov/product/shakemap/x/intensity.jpg" } } }],
+        "nearby-cities" => [{ "contents" => { "nearby-cities.json" => { "url" => "https://earthquake.usgs.gov/product/nearby-cities/x/nearby-cities.json" } } }],
+        "tectonic-summary" => [{ "contents" => { "tectonic-summary.inc.html" => { "bytes" => "<p>Subducción de <b>Nazca</b> &amp; Sudamérica.</p>" } } }]
+      }
+    }
+  }.freeze
+  CITIES = [{ "name" => "Coquimbo", "distance" => 12.4, "direction" => "NE", "population" => 163_000 },
+            { "name" => "La Serena", "distance" => 20, "direction" => "N", "population" => 220_000 }].freeze
+
+  test "la ficha del sismo reúne producto USGS y secuencia sísmica local" do
+    UsgsSyncService.ingest([feature("main", -71.3, -29.9, days: 1, mag: 7.1), feature("after", -71.2, -29.8, days: 0, mag: 5.0),
+                            feature("before", -71.3, -30.0, days: 5, mag: 4.6), feature("far", -60, -10, days: 0, mag: 5.0)])
+    seen = []
+    with_http(lambda { |url, **|
+      seen << url
+      case url
+      when /detail\/main\.geojson/ then USGS_DETAIL.to_json
+      when /nearby-cities/ then CITIES.to_json
+      else raise ProviderHttp::ResponseError
+      end
+    }) do
+      get "/api/v1/layers/earthquakes/main/details"
+    end
+    assert_response :success
+    data = response.parsed_body.fetch("data")
+    assert_equal 7.8, data.dig("shaking", "mmi")
+    assert_equal "Severo", data.dig("shaking", "name")
+    assert_equal 3500, data.dig("felt", "reports")
+    assert data["tsunami"]
+    assert_equal "orange", data["pager_alert"]
+    assert_equal ["Coquimbo", "La Serena"], data["nearby_cities"].pluck("name")
+    assert_equal 12, data["nearby_cities"].first["distance_km"]
+    assert_equal "Subducción de Nazca & Sudamérica.", data["tectonic_summary"]
+    sequence = data.fetch("sequence")
+    assert_equal 1, sequence.dig("after", "count")
+    assert_equal "after", sequence.dig("after", "strongest", "id")
+    assert_equal 1, sequence.dig("before", "count")
+    assert_equal "before", sequence.dig("before", "strongest", "id")
+    assert_equal 7, sequence.dig("after", "per_day").size
+    assert_equal 2, seen.count { |url| url.include?("/product/") || url.include?("detail") }
+  end
+
+  test "la ficha tolera que fallen las ciudades y rechaza eventos desconocidos" do
+    UsgsSyncService.ingest([feature("main", -71.3, -29.9, days: 1, mag: 7.1)])
+    with_http(lambda { |url, **| url.include?("detail") ? USGS_DETAIL.to_json : raise(ProviderHttp::ResponseError) }) do
+      get "/api/v1/layers/earthquakes/main/details"
+    end
+    assert_response :success
+    assert_equal [], response.parsed_body.dig("data", "nearby_cities")
+    get "/api/v1/layers/earthquakes/nope/details"
+    assert_response :not_found
+    get "/api/v1/layers/earthquakes/nope/photo"
+    assert_response :not_found
+  end
+
+  test "la foto usa Pexels, cae a Unsplash y nunca expone las claves" do
+    keys = %w[PEXELS_API_KEY UNSPLASH_ACCESS_KEY]
+    previous = ENV.to_h.slice(*keys)
+    UsgsSyncService.ingest([feature("main", -71.3, -29.9, days: 1)])
+    Earthquake.where(external_id: "main").update_all(place: "10 km SW of Coquimbo, Chile")
+    ENV["PEXELS_API_KEY"] = nil
+    ENV["UNSPLASH_ACCESS_KEY"] = nil
+    get "/api/v1/layers/earthquakes/main/photo"
+    assert_response :service_unavailable
+    ENV["PEXELS_API_KEY"] = "pexels-secret"
+    ENV["UNSPLASH_ACCESS_KEY"] = "unsplash-secret"
+    pexels = { "photos" => [{ "src" => { "large" => "https://images.pexels.com/a.jpg" }, "url" => "https://www.pexels.com/photo/1/", "width" => 800, "height" => 500,
+                              "photographer" => "Ana", "photographer_url" => "https://www.pexels.com/@ana", "alt" => "Bahía" },
+                            { "src" => { "large" => "https://evil.example/b.jpg" }, "url" => "https://www.pexels.com/photo/2/" }] }
+    queries = []
+    with_http(lambda { |url, query: nil, headers: nil, **|
+      queries << [url, query&.fetch(:query), headers]
+      pexels.to_json if url.include?("pexels")
+    }) do
+      get "/api/v1/layers/earthquakes/main/photo"
+    end
+    assert_response :success
+    photos = response.parsed_body.dig("data", "photos")
+    assert_equal ["https://images.pexels.com/a.jpg"], photos.pluck("url")
+    assert_equal "Coquimbo, Chile", queries.first[1]
+    assert_equal({ "Authorization" => "pexels-secret" }, queries.first[2])
+    refute_includes response.body, "pexels-secret"
+    ProviderSnapshot.where("key LIKE 'photos:%'").delete_all
+    unsplash = { "results" => [{ "urls" => { "regular" => "https://images.unsplash.com/c.jpg" }, "links" => { "html" => "https://unsplash.com/photos/c", "download_location" => "https://api.unsplash.com/photos/c/download" },
+                                 "user" => { "name" => "Luis", "links" => { "html" => "https://unsplash.com/@luis" } }, "width" => 900, "height" => 600 }] }
+    tracked = []
+    with_http(lambda { |url, headers: nil, **|
+      next({ "photos" => [] }.to_json) if url.include?("pexels")
+      next unsplash.to_json if url.include?("search/photos")
+      tracked << [url, headers]
+      "{}"
+    }) do
+      get "/api/v1/layers/earthquakes/main/photo"
+    end
+    photo = response.parsed_body.dig("data", "photos", 0)
+    assert_equal "Unsplash", photo["provider"]
+    assert_includes photo["page_url"], "utm_source=aura_pulse"
+    assert_equal [["https://api.unsplash.com/photos/c/download", { "Authorization" => "Client-ID unsplash-secret" }]], tracked
+    refute_includes response.body, "unsplash-secret"
+    refute_includes response.body, "download_location"
+  ensure
+    keys.each { |k| ENV[k] = previous[k] }
+  end
+
+  test "la consulta de foto quita la distancia y el rumbo" do
+    assert_equal "Coquimbo, Chile", PlacePhotos.query("10 km SW of Coquimbo, Chile")
+    assert_equal "Kermadec Islands region", PlacePhotos.query("Kermadec Islands region")
+  end
 end

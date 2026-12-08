@@ -1,5 +1,6 @@
 <script setup>
 import { Activity, RefreshCw } from "@lucide/vue";
+import QuakeCard from "./QuakeCard.vue";
 defineProps({
   obs: Object,
   result: Object,
@@ -141,22 +142,6 @@ const local = (d) => new Date(d).toLocaleString("es-CL");
       </div></template
     >
     <p v-else-if="busy">Cargando sismos…</p>
-    <article v-if="detail" class="detail">
-      <button class="close" aria-label="Cerrar ficha" @click="$emit('clear')">
-        ×</button
-      ><small>Ficha sísmica · USGS</small>
-      <h3>{{ detail.place }}</h3>
-      <p>
-        M {{ detail.magnitude ?? "sin determinar" }} · {{ detail.depth_km }} km
-        de profundidad
-      </p>
-      <p>{{ local(detail.occurred_at) }} · hora local</p>
-      <small
-        >{{ detail.coordinates.slice(0, 2).reverse().join("°, ") }}° ·
-        {{ detail.id }}</small
-      ><a v-if="detail.url" :href="detail.url" target="_blank" rel="noopener"
-        >Ficha en USGS ↗</a
-      >
-    </article>
+    <QuakeCard v-if="detail" :detail="detail" @close="$emit('clear')" />
   </section>
 </template>

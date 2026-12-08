@@ -15,6 +15,23 @@ class Api::V1::LayersController < ApplicationController
     snapshot = ProviderSnapshot.find_by(key: "usgs") || ProviderSnapshot.new
     render json: snapshot.envelope("USGS", "observed", 10.minutes).merge(data: EarthquakeQuery.serialize(row))
   end
+  def event_details
+    row = Earthquake.find_by(external_id: params[:external_id])
+    return render json: { error: { code: "not_found", message: "Evento desconocido" } }, status: :not_found unless row
+    body = QuakeDetails.new(row).call
+    render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
+  end
+  # La foto no existe en demostración ni sin claves: la ficha se muestra sin ella.
+  def event_photo
+    row = Earthquake.find_by(external_id: params[:external_id])
+    return render json: { error: { code: "not_found", message: "Evento desconocido" } }, status: :not_found unless row
+    unless PlacePhotos.configured? && !Observatory.demo?
+      return render json: { data: nil, meta: { source: "Pexels · Unsplash", status: "unavailable", demo: Observatory.demo? } }, status: :service_unavailable
+    end
+    body = PlacePhotos.new(row.place).call.envelope("Pexels · Unsplash", "reference", 12.hours)
+    render json: body, status: body.dig(:meta, :status) == "unavailable" ? :service_unavailable : :ok
+  end
+  %i[weather iss aircraft imagery].each do |action|
   %i[weather iss aircraft imagery flight].each do |action|
     define_method(action) do
       body = EarthLayers.new(params).public_send(action)

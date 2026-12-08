@@ -1,0 +1,4 @@
+# Claves locales: este archivo no se versiona.
+.env
+.env.*
+!.env.example

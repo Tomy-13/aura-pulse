@@ -24,6 +24,7 @@ export default defineConfig({
   },
   server: {
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), cacheDir] },
-    proxy: { "/api": target },
+    // xfwd: Rails recibe la IP del cliente (X-Forwarded-For) y limita por usuario, no por proxy.
+    proxy: { "/api": { target, xfwd: true } },
   },
 });

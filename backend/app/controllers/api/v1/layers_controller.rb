@@ -1,4 +1,9 @@
 class Api::V1::LayersController < ApplicationController
+  # Clima, aviones y vuelo aceptan coordenadas o hex libres: cada valor nuevo crea un snapshot y una
+  # consulta al proveedor. El límite por IP (reenviada por el proxy de Vite) frena el recorrido masivo;
+  # la app consulta aviones cada 8 s y clima al elegir un punto, muy por debajo de este tope.
+  rate_limit to: 120, within: 1.minute, only: %i[weather aircraft flight],
+             with: -> { render json: { error: { code: "rate_limit", message: "Demasiadas consultas: espera un minuto." } }, status: :too_many_requests }
   rescue_from ArgumentError, TypeError, Date::Error do |error|
     render json: { error: { code: "invalid_input", message: error.message } }, status: :bad_request
   end

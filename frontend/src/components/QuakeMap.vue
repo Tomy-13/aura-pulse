@@ -5,6 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { api } from "../services/api.js";
 import { mmiRoman } from "../services/quake.js";
 import {
+  MAP_LOCALE,
   TOGGLES,
   arrivalCamera,
   intensityLegend,
@@ -19,6 +20,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["close"]);
 const el = ref(),
+  root = ref(),
   map = shallowRef(null),
   ready = ref(false),
   problem = ref(""),
@@ -26,7 +28,7 @@ const el = ref(),
   narrow = ref(false),
   legend = ref([]),
   visible = ref(Object.fromEntries(TOGGLES.map((t) => [t.id, !t.off]))),
-  // Foto del lugar (Pexels o Unsplash); no existe en demostración ni sin claves.
+  // Foto del lugar (Wikimedia Commons, o Pexels/Unsplash de respaldo); no existe en demostración.
   photo = shallowRef(null),
   // Estado por capa: "cargando", "disponible", "vacía" o "indisponible".
   status = ref({}),
@@ -127,6 +129,7 @@ async function open(ev) {
         maxPitch: 75,
         // La atribución completa queda tras el botón (i) de MapLibre, sin tapar el mapa.
         attributionControl: { compact: true },
+        locale: MAP_LOCALE,
         fadeDuration: reducedMotion() ? 0 : 300,
       });
     } catch (error) {
@@ -182,12 +185,17 @@ watch(
   () => props.event.id,
   () => open(props.event),
 );
+// Con teclado, al abrir el mapa el foco entra en él y al cerrarlo vuelve a quien lo abrió.
+let opener = null;
 onMounted(() => {
   narrow.value = el.value.clientWidth < 600;
   addEventListener("keydown", onKey);
+  opener = document.activeElement;
+  root.value.focus({ preventScroll: true });
   open(props.event);
 });
 onBeforeUnmount(() => {
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
   removeEventListener("keydown", onKey);
   controller?.abort();
   marker?.remove();
@@ -197,7 +205,9 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section
+    ref="root"
     class="quake-map"
+    tabindex="-1"
     aria-label="Mapa del sismo"
     :data-ready="ready ? 'true' : 'false'"
   >

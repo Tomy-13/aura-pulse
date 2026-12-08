@@ -31,6 +31,7 @@ import { dataAlpha, noDataGlsl } from "../src/services/nasaImagery.js";
 import {
   ATTRIBUTION,
   DEMO_TILES,
+  MAP_LOCALE,
   TOGGLES,
   arrivalCamera,
   intensityLegend,
@@ -682,6 +683,21 @@ test("mapa del sismo: caja regional, cámara de llegada y estilo con atribucione
       { mmi: 4, color: "#80ffff" },
     ],
   );
+});
+
+test("mapa del sismo: los controles de MapLibre se anuncian en español", () => {
+  // Una clave mal escrita se ignora sin aviso y el control vuelve al inglés.
+  const source = fs.readFileSync(
+    new URL(
+      "../node_modules/maplibre-gl/dist/maplibre-gl-dev.mjs",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  for (const [key, text] of Object.entries(MAP_LOCALE)) {
+    assert.ok(source.includes(`"${key}":`), key);
+    assert.ok(text && !/zoom|map\b/i.test(text), text);
+  }
 });
 
 test("mapa del sismo en demostración: cada tesela que se pedirá está empaquetada", () => {

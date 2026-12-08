@@ -25,6 +25,18 @@ export const DEMO_TILES = {
   detailRadius: 0.5,
 };
 
+// Textos de los controles de MapLibre: los lectores de pantalla los anuncian, así que van en
+// español como el resto de la interfaz. Las claves son las del idioma por defecto de MapLibre.
+export const MAP_LOCALE = {
+  "Map.Title": "Mapa interactivo",
+  "NavigationControl.ZoomIn": "Acercar",
+  "NavigationControl.ZoomOut": "Alejar",
+  "NavigationControl.ResetBearing":
+    "Arrastra para girar el mapa; haz clic para orientarlo al norte",
+  "AttributionControl.ToggleAttribution": "Mostrar u ocultar atribuciones",
+  "LogoControl.Title": "Logotipo de MapLibre",
+};
+
 export const ATTRIBUTION = {
   terrain: "<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>",
   imagery: "<a href='https://nasa-gibs.github.io/gibs-api-docs/'>NASA GIBS</a>",

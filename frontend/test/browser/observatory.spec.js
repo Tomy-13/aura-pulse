@@ -207,6 +207,12 @@ test("mapa del sismo: vuela a la zona, capas activables con atribución y vuelta
     { timeout: 90000 },
   );
   expect(param("map")).toBe("1");
+  // Accesibilidad: el foco entra al mapa y sus controles se anuncian en español.
+  await expect(
+    page.getByRole("region", { name: "Mapa del sismo" }),
+  ).toBeFocused();
+  await expect(page.getByRole("button", { name: "Acercar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Zoom in" })).toHaveCount(0);
   // Llegada inclinada sobre el epicentro (Coquimbo, M 6,6).
   const camera = await map(
     "(m) => ({ pitch: m.getPitch(), lng: m.getCenter().lng, lat: m.getCenter().lat })",
@@ -257,5 +263,9 @@ test("mapa del sismo: vuela a la zona, capas activables con atribución y vuelta
   await expect(page.locator(".quake-map")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".quake-map")).toHaveCount(0);
+  // Al cerrar, el foco vuelve al botón que abrió el mapa.
+  await expect(
+    page.getByRole("button", { name: "Ver mapa del sismo" }),
+  ).toBeFocused();
   expect(errors).toEqual([]);
 });

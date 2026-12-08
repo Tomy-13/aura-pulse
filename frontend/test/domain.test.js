@@ -481,6 +481,8 @@ test("ficha sísmica: escalas, etiquetas y resumen de la secuencia", () => {
   );
   assert.deepEqual(dayBars([0, 4, 2]), [0, 1, 0.5]);
   assert.deepEqual(dayBars([0, 0]), [0, 0]);
+});
+
 test("color por altitud, resumen de flota y datos de vuelo", () => {
   assert.equal(altitudeColor(0), "rgb(255,176,64)");
   assert.equal(altitudeColor(12000), "rgb(170,140,255)");
@@ -513,6 +515,8 @@ test("color por altitud, resumen de flota y datos de vuelo", () => {
   assert.equal(flightLabel(fleet[1]), "ABCDEF");
   assert.equal(isEmergency({ emergency: "general" }), true);
   assert.equal(isEmergency({ squawk: "1200" }), false);
+});
+
 test("la imagen NASA trata el negro puro como ausencia de datos", () => {
   // Negro de MODIS y su ruido JPEG: transparente, deja ver el mapa base.
   assert.equal(dataAlpha(0, 0, 0), 0);
@@ -524,6 +528,8 @@ test("la imagen NASA trata el negro puro como ausencia de datos", () => {
   const ramp = [4, 6, 8, 10, 12].map((v) => dataAlpha(v, 0, 0));
   assert.ok(ramp.every((a, i) => i === 0 || a >= ramp[i - 1]));
   assert.match(noDataGlsl(), /smoothstep\(0\.00\d+, 0\.0\d+, auraPeak\)/);
+});
+
 // Distancia mínima de un punto a una polilínea (en las unidades de la escena).
 function distanceToPolyline(point, vertices) {
   let best = Infinity;

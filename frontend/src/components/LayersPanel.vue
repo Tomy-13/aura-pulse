@@ -479,7 +479,7 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
-.telemetry {
+.telemetry,
 .fleet-stats {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -487,13 +487,11 @@ onBeforeUnmount(() => {
   margin: 0.5rem 0;
   font-size: 0.84rem;
 }
-.telemetry dt {
-  color: var(--muted);
-}
-.telemetry dd {
+.telemetry dt,
 .fleet-stats dt {
   color: var(--muted);
 }
+.telemetry dd,
 .fleet-stats dd {
   margin: 0;
   text-align: right;

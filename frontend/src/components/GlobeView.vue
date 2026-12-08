@@ -212,8 +212,8 @@ onMounted(() => {
       .pathPointLat((p) => p[0])
       .pathPointLng((p) => p[1])
       .pathPointAlt((p) => p[2])
-      .pathColor(() => "#b6e7ef")
-      .pathStroke(0.55)
+      .pathColor((d) => d.color || "#b6e7ef")
+      .pathStroke((d) => d.stroke || 0.55)
       .pathTransitionDuration(0);
     globe.controls().autoRotate = props.observation.rotating;
     globe.controls().autoRotateSpeed = 0.55;

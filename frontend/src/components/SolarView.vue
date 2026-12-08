@@ -11,6 +11,7 @@ import {
   bodies,
   bodyRadius,
   equatorialToRender,
+  focusTrail,
   minorBodies,
   modeledPerihelion,
   physical,
@@ -25,6 +26,9 @@ const selected = ref(Object.hasOwn(bodies, props.body) ? props.body : "Earth");
 const mode = ref(scales.includes(props.scale) ? props.scale : "real");
 // Unidad de la cola de cometa por escala: en la real, el filamento de iones mide ~0,37 UA.
 const tailUnit = { real: 0.06, didactic: 1 };
+// Con la cola activa, el encuadre inicial de un cometa a escala real muestra la cola entera;
+// el acercamiento al núcleo (de pocos km) la oculta porque la cámara queda dentro de ella.
+const closeUp = ref(false);
 const epoch = ref(new Date(props.date)),
   running = ref(false),
   speed = ref(1),
@@ -58,7 +62,10 @@ let scene,
   viewHeight = 1,
   beacons,
   bodyState,
+  trailLine,
   sky;
+// Tramo denso de la órbita del cuerpo enfocado (ver focusTrail en solar.js).
+const trail = { id: "", mode: "", centerMs: 0, halfSpanMs: 0, relative: false };
 const textures = [];
 function loadMap(url) {
   const texture = new THREE.TextureLoader().load(url);
@@ -105,6 +112,60 @@ function velocity(id, date) {
 const spin = { Vesta: 5.342, Eros: 5.27, Halley: 52.8, Churyumov: 12.4 };
 const reducedMotion = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Actividad de la cola entre 0 y 1: crece al acercarse al Sol y se apaga a ~3 UA.
+const tailStrength = (id) =>
+  Math.max(0, 1 - physical(id, epoch.value).Length() / 3);
+function framingDistance(id) {
+  const r = bodyRadius(id, mode.value),
+    span = r * (id === "Saturn" ? 7.4 : 4.9);
+  if (
+    mode.value === "real" &&
+    tails.has(id) &&
+    !closeUp.value &&
+    tailStrength(id) > 0
+  )
+    return tailUnit.real * 7;
+  // En la escala didáctica se conserva una distancia mínima para ver el entorno.
+  return mode.value === "real" ? span : Math.max(2.2, span);
+}
+function toggleCloseUp() {
+  closeUp.value = !closeUp.value;
+  focus(true);
+}
+// Mantiene sobre el cuerpo enfocado una línea de órbita lo bastante densa para su tamaño real.
+function refreshTrail() {
+  if (!trailLine) return;
+  const id = selected.value;
+  if (!focused || id === "Sun") {
+    trailLine.visible = false;
+    return;
+  }
+  const stale =
+    trail.id !== id ||
+    trail.mode !== mode.value ||
+    Math.abs(+epoch.value - trail.centerMs) > trail.halfSpanMs * 0.35;
+  if (stale) {
+    const data = focusTrail(id, epoch.value, mode.value);
+    if (!data) {
+      trailLine.visible = false;
+      return;
+    }
+    trailLine.geometry.dispose();
+    trailLine.geometry = new THREE.BufferGeometry().setFromPoints(
+      data.points.map((v) => new THREE.Vector3(...v)),
+    );
+    Object.assign(trail, {
+      id,
+      mode: mode.value,
+      centerMs: data.centerMs,
+      halfSpanMs: data.halfSpanMs,
+      relative: !data.anchor,
+    });
+    if (data.anchor) trailLine.position.fromArray(data.anchor);
+  }
+  if (trail.relative) trailLine.position.copy(meshes.get("Earth").position);
+  trailLine.visible = true;
+}
 function visitPerihelion() {
   running.value = false;
   changeDate(
@@ -172,19 +233,18 @@ function rescale() {
 }
 function choose(id) {
   if (!bodies[id]) return;
+  if (id !== selected.value) closeUp.value = false;
   selected.value = id;
   emit("body", id);
   focused = true;
   focus(true);
+  refreshTrail();
 }
 function focus(jump = false) {
   if (!focused || !controls) return;
   target.copy(meshes.get(selected.value).position);
   if (jump) {
-    const r = bodyRadius(selected.value, mode.value),
-      span = r * (selected.value === "Saturn" ? 7.4 : 4.9);
-    // En la escala didáctica se conserva una distancia mínima para ver el entorno.
-    const distance = mode.value === "real" ? span : Math.max(2.2, span);
+    const distance = framingDistance(selected.value);
     camera.position
       .copy(target)
       .add(
@@ -209,11 +269,12 @@ function positions() {
     tail.update({
       nucleus: meshes.get(id).position,
       velocity: velocity(id, epoch.value),
-      strength: Math.max(0, 1 - physical(id, epoch.value).Length() / 3),
+      strength: tailStrength(id),
       unit: tailUnit[mode.value],
     });
   if (paths.has("Moon"))
     paths.get("Moon").position.copy(meshes.get("Earth").position);
+  refreshTrail();
   focus();
 }
 function redrawPaths() {
@@ -394,6 +455,17 @@ onMounted(() => {
         scene.add(path);
       }
     }
+    trailLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({
+        color: "#d9c4f0",
+        transparent: true,
+        opacity: 0.85,
+      }),
+    );
+    trailLine.frustumCulled = false;
+    trailLine.visible = false;
+    scene.add(trailLine);
     beacons = createBeacons(
       names.map((id) => ({
         id,
@@ -532,8 +604,17 @@ onBeforeUnmount(() => {
         >
         <template v-if="minor?.kind === 'Cometa'"
           ><button @click="visitPerihelion">Ver perihelio del modelo</button
+          ><button
+            v-if="mode === 'real' && distance < 3"
+            @click="toggleCloseUp"
+          >
+            {{ closeUp ? "Ver la cola completa" : "Acercar al núcleo" }}</button
           ><small v-if="distance < 3"
             >Cola ilustrativa orientada en sentido opuesto al Sol.</small
+          ><small v-else class="comet-note"
+            >Sin cola visible: a {{ distance.toFixed(2) }} UA el hielo casi no
+            se sublima. La cola aparece a menos de 3 UA del Sol; usa «Ver
+            perihelio del modelo».</small
           ></template
         >
         <button @click="choose(selected)">Enfocar cuerpo</button>
@@ -633,6 +714,11 @@ onBeforeUnmount(() => {
   background: #392035;
   border-color: #825573;
   color: #ffe0f0;
+}
+.comet-note,
+section > small {
+  display: block;
+  margin: 0.4rem 0;
 }
 .body-label {
   position: absolute;

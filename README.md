@@ -2,6 +2,8 @@
 
 Observatorio web en español con dos escenas: un globo 3D con los sismos del último mes publicados por el USGS y un explorador del Sistema Solar con las posiciones calculadas para cualquier fecha.
 
+**Demo:** <https://aura-pulse-xlce.onrender.com> (plan gratuito: la primera visita puede tardar cerca de un minuto en despertar el servidor).
+
 ![Globo con los sismos de los últimos 30 días](docs/capturas/globo.jpg)
 
 ## Qué hace
@@ -68,7 +70,7 @@ GitHub Actions ejecuta lo mismo en cada push.
 
 ## Despliegue
 
-La demo corre en el plan gratuito de [Render](https://render.com), con la base de datos en [Neon](https://neon.com) (PostgreSQL con PostGIS).
+La [demo](https://aura-pulse-xlce.onrender.com) corre en el plan gratuito de [Render](https://render.com), con la base de datos en [Neon](https://neon.com) (PostgreSQL con PostGIS).
 
 1. En Neon, crea un proyecto y copia la cadena de conexión directa (sin pooler).
 2. En Render, crea un Blueprint desde este repositorio. `render.yaml` define el servicio y pide `DATABASE_URL`.

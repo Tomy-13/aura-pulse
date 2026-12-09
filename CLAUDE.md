@@ -7,6 +7,7 @@ Observatorio en español: globo terrestre con sismos y capas en vivo, más un ex
 - `backend/`: Rails 8 en modo API con PostgreSQL 15 y PostGIS. Solid Queue ejecuta la sincronización de USGS.
 - `frontend/`: Vue 3 con Vite y globe.gl (three.js). No usa router ni store: el estado de la observación vive en la URL.
 - `docker-compose.yml`: servicios `db`, `prepare` (`db:prepare aura:prepare`), `api`, `worker` y `frontend`, más `flowise` en el perfil `chat`. `compose.dev.yml` monta `backend/` para recargar código.
+- `Dockerfile` (raíz) y `render.yaml`: imagen de producción para Render. Compila Vue en `public/` de Rails, ejecuta `db:prepare aura:prepare` al arrancar y corre Solid Queue dentro de Puma (`SOLID_QUEUE_IN_PUMA`). La base es Neon (PostGIS) vía `DATABASE_URL`. Producción usa caché en memoria y Action Cable `async`: el esquema no tiene tablas de Solid Cache ni Solid Cable.
 
 ### Capas terrestres
 

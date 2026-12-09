@@ -12,8 +12,9 @@ Rails.application.configure do
   # Full error reports are disabled.
   config.consider_all_requests_local = false
 
-  # Cache assets for far-future expiry since they are all digest stamped.
-  config.public_file_server.headers = { "cache-control" => "public, max-age=#{1.year.to_i}" }
+  # public/ contiene el frontend compilado: index.html, texturas y mapas no llevan huella de contenido,
+  # así que una hora de caché permite ver cada despliegue sin esperar.
+  config.public_file_server.headers = { "cache-control" => "public, max-age=#{1.hour.to_i}" }
 
   # Store uploaded files on the local file system (see config/storage.yml for options).
   config.active_storage.service = :local
@@ -31,8 +32,8 @@ Rails.application.configure do
   # Don't log any deprecations.
   config.active_support.report_deprecations = false
 
-  # Replace the default in-process memory cache store with a durable alternative.
-  config.cache_store = :solid_cache_store
+  # Caché en memoria, como en desarrollo: el esquema no incluye las tablas de Solid Cache.
+  config.cache_store = :memory_store
 
   # --- LA CORRECCIÓN CLAVE ---
   # Replace the default in-process and non-durable queuing backend for Active Job.

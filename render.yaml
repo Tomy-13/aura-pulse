@@ -1,0 +1,17 @@
+# Despliegue en Render (plan gratuito). La base PostgreSQL con PostGIS vive en Neon:
+# al crear el servicio, Render pide DATABASE_URL (cadena de conexión directa de Neon, con sslmode=require).
+services:
+  - type: web
+    name: aura-pulse
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /up
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY_BASE
+        generateValue: true

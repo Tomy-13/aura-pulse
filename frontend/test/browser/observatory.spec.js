@@ -194,6 +194,9 @@ test("mapa del sismo: vuela a la zona, capas activables con atribución y vuelta
   page,
   isMobile,
 }) => {
+  // La espera del mapa (hasta 90 s con render por software) más el resto de los pasos
+  // superaba el límite global de 120 s en CI.
+  test.setTimeout(240000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

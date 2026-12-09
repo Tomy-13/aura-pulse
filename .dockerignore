@@ -1,0 +1,18 @@
+# Contexto de la imagen de producción (Dockerfile de la raíz).
+.git
+.github
+.claude
+.worktrees
+.env
+.env.*
+docs
+**/node_modules
+frontend/dist
+frontend/test
+frontend/test-results
+frontend/playwright-report
+backend/log/*
+backend/tmp/*
+backend/storage/*
+backend/test
+backend/config/master.key
